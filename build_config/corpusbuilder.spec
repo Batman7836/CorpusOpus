@@ -205,9 +205,33 @@ a = Analysis(
     optimize=0,
 )
 
-# Filter out duplicate ' (2).' files (e.g. cloud-sync duplicate CUDA DLLs in venv)
-a.binaries = [b for b in a.binaries if " (2)." not in b[0] and " (2)." not in b[1]]
-a.datas = [d for d in a.datas if " (2)." not in d[0] and " (2)." not in d[1]]
+# Filter out duplicate ' (2).' files, non-runtime dev files, and unused cuDNN-CNN/multi-GPU/profiler DLLs
+# (verified unused by LaBSE transformer inference; keeps installer < 2 GB for GitHub Releases)
+_DROP_EXTS = (".lib", ".pdb", ".h", ".hpp", ".cuh", ".a")
+_DROP_DLLS = {
+    "cudnn_engines_precompiled64_9.dll",
+    "cusolvermg64_12.dll",
+    "cudnn_heuristic64_9.dll",
+    "nvperf_host.dll",
+}
+
+
+def _keep_entry(entry):
+    dest, src = entry[0], entry[1]
+    if " (2)." in dest or " (2)." in src:
+        return False
+    low = dest.lower()
+    if low.endswith(_DROP_EXTS):
+        return False
+    if Path(low).name in _DROP_DLLS:
+        return False
+    if "\\torch\\include\\" in low or "/torch/include/" in low:
+        return False
+    return True
+
+
+a.binaries = [b for b in a.binaries if _keep_entry(b)]
+a.datas = [d for d in a.datas if _keep_entry(d)]
 
 pyz = PYZ(a.pure)
 
@@ -217,6 +241,7 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name="CorpusBuilder",
+    icon=str(PROJECT_ROOT / "build_config" / "app_icon.ico"),
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

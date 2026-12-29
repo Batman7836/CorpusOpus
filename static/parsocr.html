@@ -1,0 +1,1935 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ParsOCR Studio — استودیو تبدیل کتاب‌های اسکن‌شده فارسی</title>
+
+  <!-- Google Fonts: Inter (UI), Vazirmatn (Persian RTL), JetBrains Mono (Telemetry) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Vazirmatn:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS (Offline Vendored) -->
+  <script src="/static/vendor/tailwindcss.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            persian: ['Vazirmatn', 'Tahoma', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            obsidian: {
+              950: '#070a12',
+              900: '#0b0f19',
+              850: '#0f1523',
+              800: '#111827',
+              750: '#182134',
+              700: '#1f2937',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- React 18 UMD, ReactDOM 18 UMD, Babel Standalone (Offline Vendored) -->
+  <script src="/static/vendor/react.production.min.js"></script>
+  <script src="/static/vendor/react-dom.production.min.js"></script>
+  <script src="/static/vendor/babel.min.js"></script>
+
+  <!-- pdf-lib for in-browser PDF inspection and batch slicing (Offline Vendored) -->
+  <script src="/static/vendor/pdf-lib.min.js"></script>
+
+  <style>
+    /* Custom subtle scrollbars for studio panels */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.25);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.45);
+    }
+    .font-persian {
+      font-family: 'Vazirmatn', Tahoma, sans-serif;
+      font-feature-settings: "ss01";
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-in {
+      animation: fadeIn 0.2s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-obsidian-900 dark:text-slate-100 antialiased selection:bg-amber-500/30 selection:text-amber-200">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef, useMemo, useCallback } = React;
+
+    /* ============================================================================
+       1. INLINE LUCIDE-STYLE SVG ICONS (Zero external icon dependencies)
+       ============================================================================ */
+    const Icon = ({ children, className = "w-4 h-4", ...props }) => (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.85"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={className}
+        {...props}
+      >
+        {children}
+      </svg>
+    );
+
+    const Icons = {
+      BookOpen: (p) => <Icon {...p}><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></Icon>,
+      Key: (p) => <Icon {...p}><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></Icon>,
+      Eye: (p) => <Icon {...p}><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></Icon>,
+      EyeOff: (p) => <Icon {...p}><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></Icon>,
+      Upload: (p) => <Icon {...p}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></Icon>,
+      FileText: (p) => <Icon {...p}><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" x2="8" y1="13" y2="13"/><line x1="16" x2="8" y1="17" y2="17"/><line x1="10" x2="8" y1="9" y2="9"/></Icon>,
+      Play: (p) => <Icon {...p}><polygon points="6 3 20 12 6 21 6 3"/></Icon>,
+      Pause: (p) => <Icon {...p}><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></Icon>,
+      Square: (p) => <Icon {...p}><rect x="4" y="4" width="16" height="16" rx="2"/></Icon>,
+      RefreshCw: (p) => <Icon {...p}><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></Icon>,
+      Download: (p) => <Icon {...p}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></Icon>,
+      Printer: (p) => <Icon {...p}><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></Icon>,
+      Sun: (p) => <Icon {...p}><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></Icon>,
+      Moon: (p) => <Icon {...p}><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></Icon>,
+      Sparkles: (p) => <Icon {...p}><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></Icon>,
+      CheckCircle: (p) => <Icon {...p}><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></Icon>,
+      AlertTriangle: (p) => <Icon {...p}><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" x2="12" y1="9" y2="13"/><line x1="12" x2="12.01" y1="17" y2="17"/></Icon>,
+      Terminal: (p) => <Icon {...p}><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></Icon>,
+      Edit: (p) => <Icon {...p}><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></Icon>,
+      Search: (p) => <Icon {...p}><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></Icon>,
+      Trash: (p) => <Icon {...p}><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></Icon>,
+      ExternalLink: (p) => <Icon {...p}><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" x2="21" y1="14" y2="3"/></Icon>,
+      ShieldCheck: (p) => <Icon {...p}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></Icon>,
+      Sliders: (p) => <Icon {...p}><line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="1" x2="7" y1="14" y2="14"/><line x1="9" x2="15" y1="8" y2="8"/><line x1="17" x2="23" y1="16" y2="16"/></Icon>,
+      FolderDown: (p) => <Icon {...p}><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6"/><path d="m15 13-3 3-3-3"/></Icon>,
+    };
+
+    /* ============================================================================
+       2. CONSTANTS, MODEL CATALOG & DEMO PERSIAN LITERARY PAGES
+       ============================================================================ */
+    const MODELS = [
+      {
+        id: 'gemini-3.5-flash-lite',
+        label: 'gemini-3.5-flash-lite (Recommended — Fastest & Lowest Cost)',
+        inputPer1M: 0.30,
+        outputPer1M: 2.50,
+      },
+      {
+        id: 'gemini-3.1-flash-lite',
+        label: 'gemini-3.1-flash-lite (Budget — ~$0.25/$1.50 per 1M)',
+        inputPer1M: 0.25,
+        outputPer1M: 1.50,
+      },
+      {
+        id: 'gemini-3.8-flash',
+        label: 'gemini-3.8-flash (High Accuracy — ~$0.75/$3.75 per 1M)',
+        inputPer1M: 0.75,
+        outputPer1M: 3.75,
+      },
+      {
+        id: 'gemini-4-hydrogen',
+        label: 'gemini-4-hydrogen (Gemini 4 Fast — ~$1.50/$7.50 per 1M)',
+        inputPer1M: 1.50,
+        outputPer1M: 7.50,
+      },
+      {
+        id: 'gemini-4-neon',
+        label: 'gemini-4-neon (Gemini 4 Frontier — ~$3.00/$15.00 per 1M)',
+        inputPer1M: 3.00,
+        outputPer1M: 15.00,
+      },
+      {
+        id: 'gemini-4-carbon',
+        label: 'gemini-4-carbon (Gemini 4 Flagship — ~$4.00/$20.00 per 1M)',
+        inputPer1M: 4.00,
+        outputPer1M: 20.00,
+      },
+      {
+        id: 'custom',
+        label: 'Custom Model ID...',
+        inputPer1M: 0.50,
+        outputPer1M: 3.00,
+      },
+    ];
+
+    const DEMO_PAGES = [
+      {
+        pageNumber: 1,
+        rawText: `# فصل اول: در ستایش کتابخانه‌های کهن
+
+در روزگاران گذشته، پیش از آنكه چاپ سربی در شهرهاي بزرگ رواج يابد، نسخه‌برداران با دقت و شکیبایی فراوان متون ادبي و علمي را بر كاغذهاي دست‌ساز سمرقندی می نوشتند. هر صفحه نه تنها حامل دانش، بلكه آیینه‌ای از ذوق هنري كاتب بود.
+
+نکته شگفت‌انگیز آن است که بسیاری از این کتاب ها با وجود گذشت سده‌های متمادی، همچنان خوانا و روشن باقی مانده‌اند. با این حال، رطوبت و گذر زمان گاهی گوشه‌هایی از سطرها را [ناخوانا] کرده است و پژوهشگر امروزی ناچار است با تکیه بر قرائن متنی به بازسازی آن بپردازد.¹
+
+---
+¹ برای آگاهی بیشتر درباره شیوه ساخت کاغذ سمرقندی، نک: تاریخ کتابت در ایران، ص ۴۸.`,
+        illegibleCount: 1,
+      },
+      {
+        pageNumber: 2,
+        rawText: `## پیوند خط و معنا در نثر فارسی
+
+نویسندگان بزرگ نثر فارسی همواره میان آهنگ کلام و ساختار جمله تعادلی ظریف برقرار می کردند. هنگامی که خواننده سطری از تاریخ بیهقی یا گلستان سعدی را مرور می کند، درمی‌یابد که انتخاب هر واژه و حتی فاصله‌گذاری میان اجزای مرکب، در انتقال دقیق مفهوم نقش تعیین‌کننده‌ای دارد.
+
+در متون چاپی معاصر نیز رعایت نیم‌فاصله در پیشوندها و پسوندها—همچون «می‌رود»، «نمی‌تواند» و «کتاب‌های قدیمی‌تر»—خوانایی متن را دوچندان می‌سازد و از ابهام‌های دیداری جلوگیری می‌کند.`,
+        illegibleCount: 0,
+      },
+      {
+        pageNumber: 3,
+        rawText: `## روش‌های نوین بازخوانی اسناد اسکن‌شده
+
+امروزه با گسترش مدل‌های بینایی-زبانی، تبدیل کتاب‌های اسکن‌شده به متن جست‌وجوپذیر و استاندارد بسیار سریع‌تر از گذشته انجام می‌شود. دیگر نیازی نیست ساعت‌های طولانی برای تایپ دستی صفحات فرسوده صرف شود؛ کافی است صفحات به دسته‌های کوچک تقسیم شوند تا مدل با تمرکز کامل، متن را کلمه‌به‌کلمه و بدون دخل و تصرف استخراج نماید.
+
+در پایان این فرایند، یک مرحله پالایش قطعی برای یکسان‌سازی حروف فارسی («ی» و «ک»)، اصلاح نیم‌فاصله‌ها و بررسی بخش‌های [ناخوانا] تضمین می‌کند که خروجی نهایی آماده نشر و پژوهش باشد.`,
+        illegibleCount: 1,
+      },
+    ];
+
+    /* ============================================================================
+       3. PERSIAN DETERMINISTIC NORMALIZER & UTILITIES
+       ============================================================================ */
+    function normalizePersianText(text, { unifyDigits = false } = {}) {
+      if (!text) return '';
+      let out = text;
+
+      // 1. Canonicalize Arabic Yeh & Kaf to Persian Yeh & Kaf
+      out = out
+        .replace(/\u064A/g, '\u06CC') // ي -> ی
+        .replace(/\u0649/g, '\u06CC') // ى -> ی
+        .replace(/\u0643/g, '\u06A9') // ك -> ک
+        .replace(/\u06C0/g, '\u0647\u200C\u06CC'); // ۀ -> ه‌ی
+
+      // 2. Normalize ZWNJ (half-space) for common Persian prefixes: می، نمی‌
+      out = out.replace(/(^|[\s\u200C(«"'])(ن?می)\s+(?=[آ-ی])/g, '$1$2\u200C');
+
+      // 3. Normalize ZWNJ for common Persian suffixes: ها، های، هایی، هایم، هایت، هایش، تر، ترین
+      out = out.replace(/([آ-ی])\s+(ها(?:ی(?:ی|م|ت|ش|مان|تان|شان)?)?|تر(?:ین)?)(?=[\s.,،؛:!?؟)»"'\n]|$)/g, '$1\u200C$2');
+
+      // 4. Clean multiple spaces (preserve newlines) and stray spaces around ZWNJ
+      out = out.replace(/[ \t]*\u200C[ \t]*/g, '\u200C');
+      out = out.replace(/\u200C{2,}/g, '\u200C');
+      out = out.replace(/[ \t]{2,}/g, ' ');
+      out = out.replace(/\n{3,}/g, '\n\n');
+
+      // 5. Optional Persian digit unification
+      if (unifyDigits) {
+        const enDigits = '0123456789';
+        const arDigits = '٠١٢٣٤٥٦٧٨٩';
+        const faDigits = '۰۱۲۳۴۵۶۷۸۹';
+        out = out.replace(/[0-9]/g, (d) => faDigits[enDigits.indexOf(d)]);
+        out = out.replace(/[٠-٩]/g, (d) => faDigits[arDigits.indexOf(d)]);
+      }
+
+      return out.trim();
+    }
+
+    // Chunk-safe Uint8Array -> Base64 converter (avoids Maximum Call Stack Size Exceeded)
+    function uint8ArrayToBase64(bytes) {
+      const CHUNK_SIZE = 0x8000; // 32KB chunks
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
+        const sub = bytes.subarray(i, Math.min(i + CHUNK_SIZE, bytes.length));
+        binary += String.fromCharCode.apply(null, sub);
+      }
+      return btoa(binary);
+    }
+
+    function formatBytes(bytes) {
+      if (!bytes) return '0 B';
+      const k = 1024;
+      const sizes = ['B', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return `${(bytes / Math.pow(k, i)).toFixed(i === 0 ? 0 : 1)} ${sizes[i]}`;
+    }
+
+    function sleep(ms) {
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    function escapeHtml(str) {
+      return (str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // Lightweight Markdown -> HTML for Persian book reader & print export
+    function renderPersianMarkdownToHtml(text) {
+      if (!text) return '';
+      const lines = text.split('\n');
+      let html = '';
+      for (let rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        if (line === '---' || line === '***') {
+          html += '<hr class="book-hr" />';
+        } else if (line.startsWith('### ')) {
+          html += `<h3>${escapeHtml(line.slice(4))}</h3>`;
+        } else if (line.startsWith('## ')) {
+          html += `<h2>${escapeHtml(line.slice(3))}</h2>`;
+        } else if (line.startsWith('# ')) {
+          html += `<h1>${escapeHtml(line.slice(2))}</h1>`;
+        } else {
+          html += `<p>${escapeHtml(line)}</p>`;
+        }
+      }
+      return html;
+    }
+
+    /* ============================================================================
+       4. MAIN APPLICATION COMPONENT
+       ============================================================================ */
+    function App() {
+      // Theme
+      const [darkMode, setDarkMode] = useState(true);
+
+      // BYOK API Settings
+      const [apiKey, setApiKey] = useState(() => localStorage.getItem('parsocr_api_key') || '');
+      const [showKey, setShowKey] = useState(false);
+      const [rememberKey, setRememberKey] = useState(() => Boolean(localStorage.getItem('parsocr_api_key')));
+      const [keyStatus, setKeyStatus] = useState(null); // null | 'testing' | 'valid' | 'invalid'
+      const [selectedModel, setSelectedModel] = useState('gemini-3.5-flash-lite');
+      const [customModelId, setCustomModelId] = useState('');
+      const [minimizeThinking, setMinimizeThinking] = useState(true);
+
+      // PDF & Batch Config
+      const [pdfMeta, setPdfMeta] = useState(null); // { name, size, totalPages }
+      const pdfBytesRef = useRef(null);
+      const [batchSize, setBatchSize] = useState(5);
+      const [startPage, setStartPage] = useState(1);
+      const [endPage, setEndPage] = useState(1);
+      const [interBatchDelay, setInterBatchDelay] = useState(1500);
+      const [isDragging, setIsDragging] = useState(false);
+
+      // OCR Prompt & Post-processing Toggles
+      const [strictVerbatim, setStrictVerbatim] = useState(true);
+      const [stripHeaders, setStripHeaders] = useState(true);
+      const [preserveMarkdown, setPreserveMarkdown] = useState(true);
+      const [enableNormalization, setEnableNormalization] = useState(true);
+      const [unifyDigits, setUnifyDigits] = useState(false);
+
+      // Execution State
+      const [batches, setBatches] = useState([]);
+      const [pages, setPages] = useState({}); // { [pageNumber]: { pageNumber, rawText, editedText, illegibleCount, status } }
+      const [runState, setRunState] = useState('idle'); // 'idle' | 'running' | 'paused'
+      const runStateRef = useRef('idle');
+      const [telemetry, setTelemetry] = useState({ inputTokens: 0, outputTokens: 0 });
+      const [logs, setLogs] = useState([]);
+
+      // Right Workspace UI State
+      const [activeTab, setActiveTab] = useState('reader'); // 'reader' | 'editor' | 'logs'
+      const [readerFontSize, setReaderFontSize] = useState(18);
+      const [readerLineHeight, setReaderLineHeight] = useState(2.0);
+      const [readerSearch, setReaderSearch] = useState('');
+      const [selectedEditPage, setSelectedEditPage] = useState(null);
+      const [editorShowRaw, setEditorShowRaw] = useState(false);
+      const [rerunningPage, setRerunningPage] = useState(false);
+
+      // Toast Notification
+      const [toast, setToast] = useState(null);
+      const toastTimerRef = useRef(null);
+
+      const showToast = useCallback((message, type = 'info') => {
+        setToast({ message, type });
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = setTimeout(() => setToast(null), 4200);
+      }, []);
+
+      const addLog = useCallback((message, level = 'info') => {
+        const time = new Date().toLocaleTimeString('en-GB', { hour12: false });
+        setLogs((prev) => [{ id: Date.now() + Math.random(), time, level, message }, ...prev].slice(0, 250));
+      }, []);
+
+      // Sync dark mode class on <html>
+      useEffect(() => {
+        document.documentElement.classList.toggle('dark', darkMode);
+      }, [darkMode]);
+
+      // Sync API key to localStorage if "Remember" is checked
+      useEffect(() => {
+        if (rememberKey && apiKey.trim()) {
+          localStorage.setItem('parsocr_api_key', apiKey.trim());
+        } else if (!rememberKey) {
+          localStorage.removeItem('parsocr_api_key');
+        }
+      }, [apiKey, rememberKey]);
+
+      const activeModelId = selectedModel === 'custom' ? (customModelId.trim() || 'gemini-3.5-flash-lite') : selectedModel;
+      const activeModelObj = MODELS.find((m) => m.id === selectedModel) || MODELS[0];
+
+      // Checkpoint key per PDF file
+      const checkpointKey = pdfMeta ? `parsocr_ckpt_${pdfMeta.name}_${pdfMeta.totalPages}` : null;
+
+      // Save checkpoint automatically whenever pages or batches update
+      useEffect(() => {
+        if (!checkpointKey || Object.keys(pages).length === 0) return;
+        try {
+          const payload = {
+            pdfMeta,
+            pages,
+            batches,
+            telemetry,
+            savedAt: new Date().toISOString(),
+          };
+          localStorage.setItem(checkpointKey, JSON.stringify(payload));
+        } catch (e) {
+          // Ignore quota exceeded for very large books; JSON export handles those
+        }
+      }, [checkpointKey, pages, batches, telemetry, pdfMeta]);
+
+      // Sorted array of extracted pages
+      const sortedPages = useMemo(() => {
+        return Object.values(pages).sort((a, b) => a.pageNumber - b.pageNumber);
+      }, [pages]);
+
+      // Helper to get final displayed text for a page
+      const getPageText = useCallback((pageObj) => {
+        if (!pageObj) return '';
+        if (pageObj.editedText !== undefined && pageObj.editedText !== null) {
+          return pageObj.editedText;
+        }
+        return enableNormalization
+          ? normalizePersianText(pageObj.rawText, { unifyDigits })
+          : pageObj.rawText;
+      }, [enableNormalization, unifyDigits]);
+
+      // Average character length for low-text anomaly warning
+      const avgCharCount = useMemo(() => {
+        if (sortedPages.length < 2) return 0;
+        const total = sortedPages.reduce((sum, p) => sum + getPageText(p).length, 0);
+        return Math.round(total / sortedPages.length);
+      }, [sortedPages, getPageText]);
+
+      // Real-time Cost & Token Estimator
+      const estimator = useMemo(() => {
+        const count = pdfMeta ? Math.max(0, endPage - startPage + 1) : 0;
+        const totalBatches = count > 0 ? Math.ceil(count / Math.max(1, batchSize)) : 0;
+        const estInput = count * 258 + totalBatches * 320;
+        const estOutput = count * 900;
+        const estUsd =
+          (estInput / 1_000_000) * activeModelObj.inputPer1M +
+          (estOutput / 1_000_000) * activeModelObj.outputPer1M;
+        return { count, totalBatches, estInput, estOutput, estUsd };
+      }, [pdfMeta, startPage, endPage, batchSize, activeModelObj]);
+
+      // Live actual spend from telemetry
+      const liveSpendUsd = useMemo(() => {
+        return (
+          (telemetry.inputTokens / 1_000_000) * activeModelObj.inputPer1M +
+          (telemetry.outputTokens / 1_000_000) * activeModelObj.outputPer1M
+        );
+      }, [telemetry, activeModelObj]);
+
+      /* --------------------------------------------------------------------------
+         API Key Test
+         -------------------------------------------------------------------------- */
+      const handleTestKey = async () => {
+        if (!apiKey.trim()) {
+          showToast('Please enter your Gemini API key first.', 'warning');
+          return;
+        }
+        setKeyStatus('testing');
+        addLog(`Testing API key against ${activeModelId}...`, 'info');
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(activeModelId)}:generateContent`;
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': apiKey.trim(),
+            },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: 'Reply with OK' }] }],
+              generationConfig: { maxOutputTokens: 8 },
+            }),
+          });
+          if (res.ok) {
+            setKeyStatus('valid');
+            showToast(`API key verified for ${activeModelId}!`, 'success');
+            addLog(`API key verified successfully (${activeModelId}).`, 'success');
+          } else {
+            const errData = await res.json().catch(() => ({}));
+            const msg = errData?.error?.message || `HTTP ${res.status}`;
+            setKeyStatus('invalid');
+            showToast(`Key test failed: ${msg}`, 'error');
+            addLog(`Key test failed: ${msg}`, 'error');
+          }
+        } catch (err) {
+          setKeyStatus('invalid');
+          showToast(`Network error: ${err.message}`, 'error');
+          addLog(`Key test network error: ${err.message}`, 'error');
+        }
+      };
+
+      /* --------------------------------------------------------------------------
+         PDF Ingestion & Batch Plan Builder
+         -------------------------------------------------------------------------- */
+      const buildBatchList = useCallback((sPage, ePage, bSize) => {
+        const list = [];
+        let idx = 1;
+        for (let p = sPage; p <= ePage; p += bSize) {
+          const end = Math.min(p + bSize - 1, ePage);
+          list.push({
+            id: `batch-${idx}`,
+            index: idx,
+            startPage: p,
+            endPage: end,
+            status: 'pending', // 'pending' | 'running' | 'done' | 'error' | 'recitation-split'
+            inputTokens: 0,
+            outputTokens: 0,
+            error: null,
+          });
+          idx++;
+        }
+        return list;
+      }, []);
+
+      const handlePdfFile = async (file) => {
+        if (!file || !file.name.toLowerCase().endsWith('.pdf')) {
+          showToast('Please select a valid .pdf file.', 'warning');
+          return;
+        }
+        try {
+          const buffer = await file.arrayBuffer();
+          const pdfDoc = await PDFLib.PDFDocument.load(buffer, { ignoreEncryption: true });
+          const totalPages = pdfDoc.getPageCount();
+          pdfBytesRef.current = new Uint8Array(buffer);
+
+          const meta = { name: file.name, size: file.size, totalPages };
+          setPdfMeta(meta);
+          setStartPage(1);
+          setEndPage(totalPages);
+
+          // Check for saved localStorage checkpoint
+          const ckptKey = `parsocr_ckpt_${file.name}_${totalPages}`;
+          const savedRaw = localStorage.getItem(ckptKey);
+          if (savedRaw) {
+            try {
+              const saved = JSON.parse(savedRaw);
+              if (saved && saved.pages && Object.keys(saved.pages).length > 0) {
+                setPages(saved.pages);
+                setBatches(saved.batches || buildBatchList(1, totalPages, batchSize));
+                setTelemetry(saved.telemetry || { inputTokens: 0, outputTokens: 0 });
+                setSelectedEditPage(Number(Object.keys(saved.pages)[0]));
+                showToast(`Restored checkpoint: ${Object.keys(saved.pages).length} pages loaded.`, 'success');
+                addLog(`Loaded "${file.name}" (${totalPages} pages) and restored local checkpoint.`, 'success');
+                return;
+              }
+            } catch (_) {}
+          }
+
+          setPages({});
+          setTelemetry({ inputTokens: 0, outputTokens: 0 });
+          setBatches(buildBatchList(1, totalPages, batchSize));
+          showToast(`Loaded "${file.name}" (${totalPages} pages).`, 'success');
+          addLog(`Loaded PDF "${file.name}" — ${totalPages} pages, ${formatBytes(file.size)}.`, 'info');
+        } catch (err) {
+          showToast(`Could not parse PDF: ${err.message}`, 'error');
+          addLog(`PDF load error: ${err.message}`, 'error');
+        }
+      };
+
+      // Rebuild pending batches when range or batchSize changes (only while idle)
+      useEffect(() => {
+        if (!pdfMeta || runState !== 'idle') return;
+        const clampedStart = Math.max(1, Math.min(startPage, pdfMeta.totalPages));
+        const clampedEnd = Math.max(clampedStart, Math.min(endPage, pdfMeta.totalPages));
+        setBatches((prev) => {
+          const fresh = buildBatchList(clampedStart, clampedEnd, Math.max(1, batchSize));
+          return fresh.map((b) => {
+            // Preserve 'done' status if all pages in this batch are already extracted
+            let allDone = true;
+            for (let p = b.startPage; p <= b.endPage; p++) {
+              if (!pages[p]) { allDone = false; break; }
+            }
+            return allDone ? { ...b, status: 'done' } : b;
+          });
+        });
+      }, [pdfMeta, startPage, endPage, batchSize, buildBatchList]);
+
+      /* --------------------------------------------------------------------------
+         Load Demo Sample (3 Realistic Persian Literary Book Pages)
+         -------------------------------------------------------------------------- */
+      const handleLoadDemo = () => {
+        const demoMap = {};
+        DEMO_PAGES.forEach((p) => {
+          demoMap[p.pageNumber] = {
+            pageNumber: p.pageNumber,
+            rawText: p.rawText,
+            editedText: null,
+            illegibleCount: p.illegibleCount,
+            status: 'done',
+          };
+        });
+        setPdfMeta({ name: 'Demo_Persian_Literary_Sample.pdf', size: 1420000, totalPages: 3, isDemo: true });
+        setStartPage(1);
+        setEndPage(3);
+        setPages(demoMap);
+        setBatches([
+          { id: 'batch-1', index: 1, startPage: 1, endPage: 3, status: 'done', inputTokens: 1094, outputTokens: 1640, error: null },
+        ]);
+        setTelemetry({ inputTokens: 1094, outputTokens: 1640 });
+        setSelectedEditPage(1);
+        setActiveTab('reader');
+        showToast('Loaded 3-page Persian literary demo book.', 'success');
+        addLog('Loaded 3-page Persian literary demo sample for preview & export testing.', 'success');
+      };
+
+      /* --------------------------------------------------------------------------
+         Core Gemini API OCR Request (with pdf-lib slicing, backoff, RECITATION split)
+         -------------------------------------------------------------------------- */
+      const slicePdfToBase64 = async (pageStart, pageEnd) => {
+        if (!pdfBytesRef.current) throw new Error('No PDF binary loaded in memory. Please re-upload the PDF.');
+        const srcDoc = await PDFLib.PDFDocument.load(pdfBytesRef.current, { ignoreEncryption: true });
+        const outDoc = await PDFLib.PDFDocument.create();
+        const indices = [];
+        for (let p = pageStart; p <= pageEnd; p++) {
+          indices.push(p - 1);
+        }
+        const copied = await outDoc.copyPages(srcDoc, indices);
+        copied.forEach((page) => outDoc.addPage(page));
+        const slicedBytes = await outDoc.save();
+        return uint8ArrayToBase64(slicedBytes);
+      };
+
+      const buildOcrPrompt = (pageStart, pageEnd) => {
+        const rules = [
+          `You are an expert Persian (Farsi) book OCR transcription engine.`,
+          `Transcribe pages ${pageStart} through ${pageEnd} of this scanned Persian PDF into clean UTF-8 Persian text.`,
+          `Assign exact original book page numbers starting from ${pageStart} to ${pageEnd} in the JSON output.`,
+          strictVerbatim
+            ? `STRICT VERBATIM MODE: Never modernize, paraphrase, summarize, or invent missing words. If any word or phrase is genuinely unreadable/smudged, emit [ناخوانا] in its exact place and count it in illegibleCount.`
+            : `Transcribe accurately and emit [ناخوانا] only for completely unreadable fragments.`,
+          stripHeaders
+            ? `Omit repetitive running headers and old printed page numbers at the top/bottom margins.`
+            : `Keep all text including headers and page numbers.`,
+          preserveMarkdown
+            ? `Use Markdown headings (#, ##, ###) for chapter/section titles and separate footnotes at the bottom of a page with "---".`
+            : `Output plain paragraphs without Markdown formatting.`,
+          `Preserve Persian ZWNJ (نیم‌فاصله) accurately (e.g., «می‌رود», «کتاب‌ها»).`,
+        ];
+        return rules.join('\n');
+      };
+
+      const callGeminiOnSlice = async (pageStart, pageEnd) => {
+        const base64Pdf = await slicePdfToBase64(pageStart, pageEnd);
+        const promptText = buildOcrPrompt(pageStart, pageEnd);
+
+        const generationConfig = {
+          temperature: 0.1,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: 'OBJECT',
+            properties: {
+              pages: {
+                type: 'ARRAY',
+                items: {
+                  type: 'OBJECT',
+                  properties: {
+                    pageNumber: { type: 'INTEGER' },
+                    text: { type: 'STRING' },
+                    illegibleCount: { type: 'INTEGER' },
+                  },
+                  required: ['pageNumber', 'text', 'illegibleCount'],
+                },
+              },
+            },
+            required: ['pages'],
+          },
+        };
+
+        // Smart thinkingConfig: never send deprecated thinkingBudget
+        if (minimizeThinking) {
+          generationConfig.thinkingConfig = {
+            thinkingLevel: activeModelId.startsWith('gemini-4') ? 'LOW' : 'MINIMAL',
+          };
+        }
+
+        const payload = {
+          contents: [
+            {
+              parts: [
+                { text: promptText },
+                { inlineData: { mimeType: 'application/pdf', data: base64Pdf } },
+              ],
+            },
+          ],
+          generationConfig,
+        };
+
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(activeModelId)}:generateContent`;
+
+        // Exponential backoff on HTTP 429 & 503
+        const maxRetries = 4;
+        for (let attempt = 0; attempt <= maxRetries; attempt++) {
+          const t0 = performance.now();
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': apiKey.trim(),
+            },
+            body: JSON.stringify(payload),
+          });
+
+          if (res.status === 429 || res.status === 503) {
+            if (attempt === maxRetries) {
+              throw new Error(`HTTP ${res.status} after ${maxRetries} retries.`);
+            }
+            const waitSec = Math.pow(2, attempt + 1);
+            addLog(`HTTP ${res.status} on pages ${pageStart}–${pageEnd}. Backing off ${waitSec}s (retry ${attempt + 1}/${maxRetries})...`, 'warning');
+            await sleep(waitSec * 1000);
+            continue;
+          }
+
+          if (!res.ok) {
+            const errJson = await res.json().catch(() => ({}));
+            throw new Error(errJson?.error?.message || `HTTP ${res.status}`);
+          }
+
+          const data = await res.json();
+          const latencyMs = Math.round(performance.now() - t0);
+          const candidate = data?.candidates?.[0];
+          const finishReason = candidate?.finishReason;
+          const usage = data?.usageMetadata || {};
+          const inTok = usage.promptTokenCount || 0;
+          const outTok = usage.candidatesTokenCount || 0;
+
+          if (finishReason === 'RECITATION') {
+            return { recitation: true, inTok, outTok, latencyMs };
+          }
+
+          const rawTextResponse = candidate?.content?.parts?.[0]?.text || '';
+          let parsedPages = [];
+          try {
+            const cleaned = rawTextResponse.replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
+            const parsed = JSON.parse(cleaned);
+            if (Array.isArray(parsed.pages)) {
+              parsedPages = parsed.pages;
+            }
+          } catch (_) {
+            // Safe fallback if model returned plain text
+            parsedPages = [{
+              pageNumber: pageStart,
+              text: rawTextResponse,
+              illegibleCount: (rawTextResponse.match(/\[ناخوانا\]/g) || []).length,
+            }];
+          }
+
+          return { recitation: false, pages: parsedPages, inTok, outTok, latencyMs };
+        }
+      };
+
+      const processSingleBatch = async (batch) => {
+        setBatches((prev) => prev.map((b) => b.id === batch.id ? { ...b, status: 'running', error: null } : b));
+        addLog(`Sending Batch #${batch.index} (pages ${batch.startPage}–${batch.endPage}) to ${activeModelId}...`, 'info');
+
+        try {
+          const result = await callGeminiOnSlice(batch.startPage, batch.endPage);
+
+          // Automatic RECITATION handler: split multi-page batch into single pages
+          if (result.recitation) {
+            if (batch.startPage < batch.endPage) {
+              addLog(`RECITATION filter triggered on Batch #${batch.index} (${batch.startPage}–${batch.endPage}). Splitting into single-page requests...`, 'warning');
+              let totalIn = result.inTok;
+              let totalOut = result.outTok;
+              let blockedPages = [];
+
+              for (let p = batch.startPage; p <= batch.endPage; p++) {
+                if (runStateRef.current === 'idle') break;
+                addLog(`Single-page fallback: requesting page ${p}...`, 'info');
+                const singleRes = await callGeminiOnSlice(p, p);
+                totalIn += singleRes.inTok;
+                totalOut += singleRes.outTok;
+
+                if (singleRes.recitation) {
+                  blockedPages.push(p);
+                  addLog(`Page ${p} blocked by RECITATION filter. Flagged for manual review / local fallback.`, 'error');
+                  setPages((prev) => ({
+                    ...prev,
+                    [p]: {
+                      pageNumber: p,
+                      rawText: `[ناخوانا — این صفحه به دلیل فیلتر RECITATION مسدود شد. می‌توانید متن را دستی وارد کنید یا با مدل محلی پردازش نمایید.]`,
+                      editedText: null,
+                      illegibleCount: 1,
+                      status: 'recitation',
+                    },
+                  }));
+                } else {
+                  const pObj = singleRes.pages[0] || { pageNumber: p, text: '', illegibleCount: 0 };
+                  setPages((prev) => ({
+                    ...prev,
+                    [p]: {
+                      pageNumber: p,
+                      rawText: pObj.text || '',
+                      editedText: null,
+                      illegibleCount: pObj.illegibleCount || 0,
+                      status: 'done',
+                    },
+                  }));
+                }
+                await sleep(Math.min(interBatchDelay, 800));
+              }
+
+              setTelemetry((prev) => ({ inputTokens: prev.inputTokens + totalIn, outputTokens: prev.outputTokens + totalOut }));
+              setBatches((prev) => prev.map((b) => b.id === batch.id ? {
+                ...b,
+                status: blockedPages.length ? 'recitation-split' : 'done',
+                inputTokens: totalIn,
+                outputTokens: totalOut,
+                error: blockedPages.length ? `Recitation on p.${blockedPages.join(',')}` : null,
+              } : b));
+              return;
+            } else {
+              // Single page already hit recitation
+              addLog(`Page ${batch.startPage} blocked by RECITATION filter.`, 'error');
+              setPages((prev) => ({
+                ...prev,
+                [batch.startPage]: {
+                  pageNumber: batch.startPage,
+                  rawText: `[ناخوانا — این صفحه به دلیل فیلتر RECITATION مسدود شد.]`,
+                  editedText: null,
+                  illegibleCount: 1,
+                  status: 'recitation',
+                },
+              }));
+              setBatches((prev) => prev.map((b) => b.id === batch.id ? { ...b, status: 'recitation-split', error: 'RECITATION' } : b));
+              return;
+            }
+          }
+
+          // Success: store extracted pages
+          setPages((prev) => {
+            const next = { ...prev };
+            result.pages.forEach((pObj, idx) => {
+              const pNum = pObj.pageNumber || (batch.startPage + idx);
+              next[pNum] = {
+                pageNumber: pNum,
+                rawText: pObj.text || '',
+                editedText: null,
+                illegibleCount: pObj.illegibleCount || 0,
+                status: 'done',
+              };
+            });
+            return next;
+          });
+
+          setTelemetry((prev) => ({
+            inputTokens: prev.inputTokens + result.inTok,
+            outputTokens: prev.outputTokens + result.outTok,
+          }));
+          setBatches((prev) => prev.map((b) => b.id === batch.id ? {
+            ...b,
+            status: 'done',
+            inputTokens: result.inTok,
+            outputTokens: result.outTok,
+          } : b));
+          if (!selectedEditPage) setSelectedEditPage(batch.startPage);
+          addLog(`Batch #${batch.index} done in ${(result.latencyMs / 1000).toFixed(1)}s (${result.inTok} in / ${result.outTok} out tokens).`, 'success');
+        } catch (err) {
+          addLog(`Batch #${batch.index} failed: ${err.message}`, 'error');
+          setBatches((prev) => prev.map((b) => b.id === batch.id ? { ...b, status: 'error', error: err.message } : b));
+        }
+      };
+
+      const runQueue = async (onlyFailed = false) => {
+        if (!apiKey.trim()) {
+          showToast('Enter your Gemini API key before starting OCR.', 'warning');
+          return;
+        }
+        if (!pdfMeta || !pdfBytesRef.current) {
+          showToast('Upload a scanned Persian PDF book first.', 'warning');
+          return;
+        }
+
+        setRunState('running');
+        runStateRef.current = 'running';
+
+        const queue = batches.filter((b) =>
+          onlyFailed ? (b.status === 'error' || b.status === 'recitation-split') : (b.status !== 'done')
+        );
+
+        if (queue.length === 0) {
+          showToast('All selected batches are already completed!', 'info');
+          setRunState('idle');
+          runStateRef.current = 'idle';
+          return;
+        }
+
+        for (let i = 0; i < queue.length; i++) {
+          while (runStateRef.current === 'paused') {
+            await sleep(250);
+          }
+          if (runStateRef.current === 'idle') {
+            addLog('Batch processing stopped by user.', 'warning');
+            break;
+          }
+
+          await processSingleBatch(queue[i]);
+
+          if (i < queue.length - 1 && runStateRef.current === 'running' && interBatchDelay > 0) {
+            await sleep(interBatchDelay);
+          }
+        }
+
+        if (runStateRef.current !== 'idle') {
+          setRunState('idle');
+          runStateRef.current = 'idle';
+          showToast('Batch OCR run finished!', 'success');
+        }
+      };
+
+      const handlePauseToggle = () => {
+        if (runState === 'running') {
+          setRunState('paused');
+          runStateRef.current = 'paused';
+          addLog('Pipeline paused. Will halt after current request.', 'warning');
+        } else if (runState === 'paused') {
+          setRunState('running');
+          runStateRef.current = 'running';
+          addLog('Pipeline resumed.', 'info');
+        }
+      };
+
+      const handleStop = () => {
+        setRunState('idle');
+        runStateRef.current = 'idle';
+      };
+
+      const handleRerunSinglePage = async (pageNum) => {
+        if (!apiKey.trim() || !pdfBytesRef.current) {
+          showToast('API key and loaded PDF are required to re-run a page.', 'warning');
+          return;
+        }
+        setRerunningPage(true);
+        addLog(`Re-running single page ${pageNum} via ${activeModelId}...`, 'info');
+        try {
+          const res = await callGeminiOnSlice(pageNum, pageNum);
+          if (res.recitation) {
+            showToast(`Page ${pageNum} hit RECITATION filter.`, 'error');
+          } else {
+            const pObj = res.pages[0] || { pageNumber: pageNum, text: '', illegibleCount: 0 };
+            setPages((prev) => ({
+              ...prev,
+              [pageNum]: {
+                pageNumber: pageNum,
+                rawText: pObj.text || '',
+                editedText: null,
+                illegibleCount: pObj.illegibleCount || 0,
+                status: 'done',
+              },
+            }));
+            setTelemetry((prev) => ({ inputTokens: prev.inputTokens + res.inTok, outputTokens: prev.outputTokens + res.outTok }));
+            showToast(`Page ${pageNum} re-transcribed successfully!`, 'success');
+            addLog(`Page ${pageNum} re-run complete (${res.inTok} in / ${res.outTok} out).`, 'success');
+          }
+        } catch (err) {
+          showToast(`Re-run failed: ${err.message}`, 'error');
+          addLog(`Page ${pageNum} re-run error: ${err.message}`, 'error');
+        } finally {
+          setRerunningPage(false);
+        }
+      };
+
+      /* --------------------------------------------------------------------------
+         Exports: Clean RTL Persian PDF (Print), Standalone HTML, Markdown, JSON Session
+         -------------------------------------------------------------------------- */
+      const buildStandaloneHtmlBook = (forPrint = false) => {
+        const title = pdfMeta?.name?.replace(/\.pdf$/i, '') || 'Persian_Book_OCR';
+        const pagesHtml = sortedPages.map((p) => {
+          const content = renderPersianMarkdownToHtml(getPageText(p));
+          return `
+            <section class="book-page">
+              <div class="page-content">${content}</div>
+              <footer class="page-footer">صفحه ${p.pageNumber.toLocaleString('fa-IR')}</footer>
+            </section>
+          `;
+        }).join('\n');
+
+        return `<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(title)}</title>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    @page {
+      size: A4;
+      margin: 22mm 20mm 22mm 20mm;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Vazirmatn', Tahoma, sans-serif;
+      direction: rtl;
+      text-align: justify;
+      color: #111827;
+      background: #ffffff;
+      font-size: 13pt;
+      line-height: 2.0;
+      margin: 0;
+      padding: ${forPrint ? '0' : '32px 20px'};
+    }
+    .container {
+      max-width: 740px;
+      margin: 0 auto;
+    }
+    .book-page {
+      margin-bottom: 2.5rem;
+      padding-bottom: 1.5rem;
+      border-bottom: ${forPrint ? 'none' : '1px solid #e5e7eb'};
+      page-break-after: always;
+    }
+    .book-page:last-child {
+      page-break-after: auto;
+      border-bottom: none;
+    }
+    h1 { font-size: 18pt; font-weight: 700; margin: 0 0 1rem; color: #0f172a; }
+    h2 { font-size: 15pt; font-weight: 600; margin: 1.2rem 0 0.75rem; color: #1e293b; }
+    h3 { font-size: 13.5pt; font-weight: 600; margin: 1rem 0 0.5rem; color: #334155; }
+    p { margin: 0 0 0.9rem; }
+    .book-hr { border: none; border-top: 1px solid #cbd5e1; margin: 1.5rem 0 0.8rem; width: 40%; }
+    .page-footer {
+      text-align: center;
+      font-size: 10pt;
+      color: #64748b;
+      margin-top: 1.2rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    ${pagesHtml}
+  </div>
+</body>
+</html>`;
+      };
+
+      const handleExportPrintPdf = () => {
+        if (sortedPages.length === 0) {
+          showToast('No transcribed pages to export yet.', 'warning');
+          return;
+        }
+        showToast('Opening print dialog — select "Save as PDF" for a crisp searchable Persian PDF.', 'info');
+        const htmlDoc = buildStandaloneHtmlBook(true);
+        const iframe = document.createElement('iframe');
+        iframe.style.position = 'fixed';
+        iframe.style.right = '0';
+        iframe.style.bottom = '0';
+        iframe.style.width = '0';
+        iframe.style.height = '0';
+        iframe.style.border = '0';
+        document.body.appendChild(iframe);
+
+        const doc = iframe.contentWindow.document;
+        doc.open();
+        doc.write(htmlDoc);
+        doc.close();
+
+        iframe.onload = () => {
+          setTimeout(() => {
+            iframe.contentWindow.focus();
+            iframe.contentWindow.print();
+            setTimeout(() => document.body.removeChild(iframe), 2000);
+          }, 450);
+        };
+      };
+
+      const triggerDownload = (content, filename, mimeType) => {
+        const blob = new Blob([content], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      };
+
+      const handleDownloadHtml = () => {
+        if (sortedPages.length === 0) return showToast('No pages to download.', 'warning');
+        const base = (pdfMeta?.name || 'parsocr_book').replace(/\.pdf$/i, '');
+        triggerDownload(buildStandaloneHtmlBook(false), `${base}_RTL.html`, 'text/html;charset=utf-8');
+        showToast('Downloaded standalone RTL HTML e-book.', 'success');
+      };
+
+      const handleDownloadMarkdown = () => {
+        if (sortedPages.length === 0) return showToast('No pages to download.', 'warning');
+        const base = (pdfMeta?.name || 'parsocr_book').replace(/\.pdf$/i, '');
+        const md = sortedPages.map((p) => `<!-- Page ${p.pageNumber} -->\n\n${getPageText(p)}`).join('\n\n---\n\n');
+        triggerDownload(md, `${base}.md`, 'text/markdown;charset=utf-8');
+        showToast('Downloaded UTF-8 Markdown file.', 'success');
+      };
+
+      const handleExportSession = () => {
+        const base = (pdfMeta?.name || 'parsocr_session').replace(/\.pdf$/i, '');
+        const payload = { version: 1, exportedAt: new Date().toISOString(), pdfMeta, batches, pages, telemetry };
+        triggerDownload(JSON.stringify(payload, null, 2), `${base}_session.json`, 'application/json;charset=utf-8');
+        showToast('Session exported to JSON.', 'success');
+      };
+
+      const handleImportSession = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          const data = JSON.parse(text);
+          if (!data.pages) throw new Error('Invalid session file.');
+          if (data.pdfMeta) setPdfMeta(data.pdfMeta);
+          setPages(data.pages);
+          if (data.batches) setBatches(data.batches);
+          if (data.telemetry) setTelemetry(data.telemetry);
+          const firstPage = Object.keys(data.pages)[0];
+          if (firstPage) setSelectedEditPage(Number(firstPage));
+          showToast(`Imported session with ${Object.keys(data.pages).length} pages.`, 'success');
+          addLog(`Imported session from "${file.name}".`, 'success');
+        } catch (err) {
+          showToast(`Import failed: ${err.message}`, 'error');
+        }
+        e.target.value = '';
+      };
+
+      /* --------------------------------------------------------------------------
+         Reader Highlight Helper ([ناخوانا] & Search Query)
+         -------------------------------------------------------------------------- */
+      const renderHighlightedPersianText = (text) => {
+        const lines = text.split('\n');
+        return lines.map((line, i) => {
+          const trimmed = line.trim();
+          if (!trimmed) return <div key={i} className="h-2" />;
+          if (trimmed === '---' || trimmed === '***') {
+            return <hr key={i} className="my-4 border-slate-300 dark:border-slate-700 w-1/3" />;
+          }
+
+          // Split by [ناخوانا] tags to highlight in amber
+          const parts = trimmed.split(/(\[ناخوانا[^\]]*\])/g);
+          const renderedParts = parts.map((part, idx) => {
+            if (part.startsWith('[ناخوانا')) {
+              return (
+                <span
+                  key={idx}
+                  className="inline-block px-1.5 py-0.5 mx-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40 font-medium text-[0.9em]"
+                >
+                  {part}
+                </span>
+              );
+            }
+            if (readerSearch.trim()) {
+              const q = readerSearch.trim();
+              const sub = part.split(new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'));
+              return sub.map((s, si) =>
+                s.toLowerCase() === q.toLowerCase() ? (
+                  <mark key={`${idx}-${si}`} className="bg-emerald-400/30 text-inherit rounded px-0.5">{s}</mark>
+                ) : s
+              );
+            }
+            return part;
+          });
+
+          if (trimmed.startsWith('# ')) {
+            return <h1 key={i} className="text-[1.45em] font-bold mb-3 mt-1 text-slate-900 dark:text-amber-50">{renderedParts.map((p, idx) => typeof p === 'string' && idx === 0 ? p.replace(/^#\s+/, '') : p)}</h1>;
+          }
+          if (trimmed.startsWith('## ')) {
+            return <h2 key={i} className="text-[1.22em] font-semibold mb-2.5 mt-4 text-slate-800 dark:text-slate-100">{renderedParts.map((p, idx) => typeof p === 'string' && idx === 0 ? p.replace(/^##\s+/, '') : p)}</h2>;
+          }
+          if (trimmed.startsWith('### ')) {
+            return <h3 key={i} className="text-[1.1em] font-semibold mb-2 mt-3 text-slate-700 dark:text-slate-200">{renderedParts.map((p, idx) => typeof p === 'string' && idx === 0 ? p.replace(/^###\s+/, '') : p)}</h3>;
+          }
+          return <p key={i} className="mb-3 text-justify">{renderedParts}</p>;
+        });
+      };
+
+      const filteredReaderPages = useMemo(() => {
+        if (!readerSearch.trim()) return sortedPages;
+        const q = readerSearch.trim().toLowerCase();
+        return sortedPages.filter((p) => getPageText(p).toLowerCase().includes(q));
+      }, [sortedPages, readerSearch, getPageText]);
+
+      const completedBatchesCount = batches.filter((b) => b.status === 'done' || b.status === 'recitation-split').length;
+      const failedBatchesCount = batches.filter((b) => b.status === 'error' || b.status === 'recitation-split').length;
+
+      /* ============================================================================
+         5. RENDER STUDIO LAYOUT
+         ============================================================================ */
+      return (
+        <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-obsidian-900 text-slate-900 dark:text-slate-100 transition-colors">
+          {/* Toast Notification */}
+          {toast && (
+            <div className="fixed bottom-5 right-5 z-50 max-w-md animate-fade-in">
+              <div className={`flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-2xl border text-sm font-medium backdrop-blur-md ${
+                toast.type === 'success' ? 'bg-emerald-950/90 border-emerald-500/40 text-emerald-100' :
+                toast.type === 'error' ? 'bg-rose-950/90 border-rose-500/40 text-rose-100' :
+                toast.type === 'warning' ? 'bg-amber-950/90 border-amber-500/40 text-amber-100' :
+                'bg-slate-900/95 border-slate-700 text-slate-100'
+              }`}>
+                {toast.type === 'success' ? <Icons.CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" /> :
+                 toast.type === 'error' || toast.type === 'warning' ? <Icons.AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" /> :
+                 <Icons.Sparkles className="w-4 h-4 text-amber-400 shrink-0" />}
+                <span>{toast.message}</span>
+              </div>
+            </div>
+          )}
+
+          {/* Top Studio Header */}
+          <header className="sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800/80 bg-white/85 dark:bg-obsidian-950/85 backdrop-blur-md">
+            <div className="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500 to-amber-600 flex items-center justify-center text-obsidian-950 shadow-lg shadow-amber-500/20 shrink-0">
+                  <Icons.BookOpen className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h1 className="font-semibold text-base tracking-tight truncate">ParsOCR Studio</h1>
+                    <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25">
+                      BYOK Gemini
+                    </span>
+                  </div>
+                  <p className="font-persian text-xs text-slate-500 dark:text-slate-400 truncate" dir="rtl">
+                    استودیو تبدیل کتاب‌های اسکن‌شده فارسی
+                  </p>
+                </div>
+              </div>
+
+              {/* Header Actions */}
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handleLoadDemo}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/25 transition"
+                >
+                  <Icons.Sparkles className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Load Demo Sample</span>
+                  <span className="sm:hidden">Demo</span>
+                </button>
+
+                <button
+                  onClick={handleExportPrintPdf}
+                  disabled={sortedPages.length === 0}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-sm transition"
+                >
+                  <Icons.Printer className="w-3.5 h-3.5" />
+                  <span className="hidden md:inline">Export Clean Text PDF</span>
+                  <span className="md:hidden">PDF</span>
+                </button>
+
+                <button
+                  onClick={() => setDarkMode(!darkMode)}
+                  title="Toggle Light / Dark Mode"
+                  className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-obsidian-800 text-slate-600 dark:text-slate-300 transition"
+                >
+                  {darkMode ? <Icons.Sun className="w-4 h-4" /> : <Icons.Moon className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+          </header>
+
+          {/* Main 2-Column Studio Body */}
+          <div className="flex-1 max-w-[1600px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12">
+            {/* ====================================================================
+                LEFT SIDEBAR: API Config, PDF Upload, Batch Settings & Queue
+                ==================================================================== */}
+            <aside className="lg:col-span-4 xl:col-span-4 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800/80 bg-white dark:bg-obsidian-950/40 p-4 sm:p-5 space-y-5 lg:max-h-[calc(100vh-4rem)] lg:overflow-y-auto">
+
+              {/* 1. BYOK Gemini API Card */}
+              <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-obsidian-800/60 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    <Icons.Key className="w-3.5 h-3.5 text-amber-500" />
+                    <span>Gemini API (BYOK)</span>
+                  </div>
+                  <a
+                    href="https://aistudio.google.com/apikey"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400 hover:underline"
+                  >
+                    Get Key <Icons.ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+
+                {/* API Key Input */}
+                <div className="flex gap-1.5">
+                  <div className="relative flex-1">
+                    <input
+                      type={showKey ? 'text' : 'password'}
+                      value={apiKey}
+                      onChange={(e) => { setApiKey(e.target.value); setKeyStatus(null); }}
+                      placeholder="AIzaSy..."
+                      className="w-full pl-3 pr-9 py-2 rounded-xl text-xs font-mono bg-white dark:bg-obsidian-900 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowKey(!showKey)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                    >
+                      {showKey ? <Icons.EyeOff className="w-3.5 h-3.5" /> : <Icons.Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                  <button
+                    onClick={handleTestKey}
+                    disabled={keyStatus === 'testing'}
+                    className="px-3 py-2 rounded-xl text-xs font-medium bg-slate-200 dark:bg-obsidian-700 hover:bg-slate-300 dark:hover:bg-slate-600 transition shrink-0"
+                  >
+                    {keyStatus === 'testing' ? '...' : 'Test Key'}
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between text-xs">
+                  <label className="flex items-center gap-2 text-slate-600 dark:text-slate-400 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={rememberKey}
+                      onChange={(e) => setRememberKey(e.target.checked)}
+                      className="rounded border-slate-400 text-amber-500 focus:ring-amber-500"
+                    />
+                    Remember in this browser
+                  </label>
+                  {apiKey && (
+                    <button
+                      onClick={() => { setApiKey(''); setRememberKey(false); localStorage.removeItem('parsocr_api_key'); setKeyStatus(null); }}
+                      className="text-rose-500 hover:underline"
+                    >
+                      Clear Key
+                    </button>
+                  )}
+                </div>
+
+                {keyStatus === 'valid' && (
+                  <p className="text-[11px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                    <Icons.CheckCircle className="w-3.5 h-3.5" /> Connected to Gemini API
+                  </p>
+                )}
+
+                {/* Model Selector */}
+                <div className="space-y-1.5 pt-1">
+                  <label className="text-xs font-medium text-slate-600 dark:text-slate-300">Model</label>
+                  <select
+                    value={selectedModel}
+                    onChange={(e) => setSelectedModel(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-obsidian-900 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                  >
+                    {MODELS.map((m) => (
+                      <option key={m.id} value={m.id}>{m.label}</option>
+                    ))}
+                  </select>
+                  {selectedModel === 'custom' && (
+                    <input
+                      type="text"
+                      value={customModelId}
+                      onChange={(e) => setCustomModelId(e.target.value)}
+                      placeholder="e.g. gemini-3.5-flash-lite"
+                      className="w-full px-3 py-2 rounded-xl text-xs font-mono bg-white dark:bg-obsidian-900 border border-slate-300 dark:border-slate-700"
+                    />
+                  )}
+                </div>
+
+                <label className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 pt-1 cursor-pointer">
+                  <span>Minimize Thinking Tokens</span>
+                  <input
+                    type="checkbox"
+                    checked={minimizeThinking}
+                    onChange={(e) => setMinimizeThinking(e.target.checked)}
+                    className="rounded text-amber-500 focus:ring-amber-500"
+                  />
+                </label>
+
+                <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400 flex items-start gap-1.5 pt-1 border-t border-slate-200 dark:border-slate-700/70">
+                  <Icons.ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                  <span>100% client-side. Your API key is sent directly from your browser only to <code className="font-mono text-[10px]">generativelanguage.googleapis.com</code>.</span>
+                </p>
+              </section>
+
+              {/* 2. Scanned PDF Ingestion */}
+              <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-obsidian-800/60 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    <Icons.FileText className="w-3.5 h-3.5 text-amber-500" />
+                    <span>Scanned PDF Book</span>
+                  </div>
+                  <label className="text-xs text-amber-600 dark:text-amber-400 hover:underline cursor-pointer">
+                    Import Session
+                    <input type="file" accept=".json" onChange={handleImportSession} className="hidden" />
+                  </label>
+                </div>
+
+                <label
+                  onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+                  onDragLeave={() => setIsDragging(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setIsDragging(false);
+                    handlePdfFile(e.dataTransfer.files?.[0]);
+                  }}
+                  className={`flex flex-col items-center justify-center p-5 rounded-xl border-2 border-dashed cursor-pointer transition text-center ${
+                    isDragging
+                      ? 'border-amber-500 bg-amber-500/10'
+                      : 'border-slate-300 dark:border-slate-700 hover:border-amber-500/60 bg-white/60 dark:bg-obsidian-900/50'
+                  }`}
+                >
+                  <Icons.Upload className="w-6 h-6 text-amber-500 mb-2" />
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                    {pdfMeta ? pdfMeta.name : 'Drop scanned Persian PDF here'}
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                    {pdfMeta
+                      ? `${pdfMeta.totalPages} pages · ${formatBytes(pdfMeta.size)}`
+                      : 'or click to browse (.pdf)'}
+                  </span>
+                  <input
+                    type="file"
+                    accept=".pdf,application/pdf"
+                    onChange={(e) => handlePdfFile(e.target.files?.[0])}
+                    className="hidden"
+                  />
+                </label>
+
+                {/* Batch Size, Range & Delay */}
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">Batch Size</label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="15"
+                      value={batchSize}
+                      onChange={(e) => setBatchSize(Math.max(1, Math.min(15, Number(e.target.value) || 1)))}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-xs font-mono bg-white dark:bg-obsidian-900 border border-slate-300 dark:border-slate-700"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">Start Page</label>
+                    <input
+                      type="number"
+                      min="1"
+                      max={pdfMeta?.totalPages || 1}
+                      value={startPage}
+                      onChange={(e) => setStartPage(Math.max(1, Number(e.target.value) || 1))}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-xs font-mono bg-white dark:bg-obsidian-900 border border-slate-300 dark:border-slate-700"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">End Page</label>
+                    <input
+                      type="number"
+                      min="1"
+                      max={pdfMeta?.totalPages || 1}
+                      value={endPage}
+                      onChange={(e) => setEndPage(Math.max(1, Number(e.target.value) || 1))}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-xs font-mono bg-white dark:bg-obsidian-900 border border-slate-300 dark:border-slate-700"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-500 dark:text-slate-400">Inter-Batch Delay (ms)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="250"
+                    value={interBatchDelay}
+                    onChange={(e) => setInterBatchDelay(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-24 px-2.5 py-1 rounded-lg text-xs font-mono bg-white dark:bg-obsidian-900 border border-slate-300 dark:border-slate-700 text-right"
+                  />
+                </div>
+
+                {/* Real-time Cost & Token Estimator */}
+                {pdfMeta && (
+                  <div className="rounded-xl bg-white dark:bg-obsidian-900/80 border border-slate-200 dark:border-slate-700/70 p-3 grid grid-cols-2 gap-2 text-[11px]">
+                    <div>
+                      <div className="text-slate-400">Range / Batches</div>
+                      <div className="font-mono font-semibold text-slate-700 dark:text-slate-200">
+                        {estimator.count}p · {estimator.totalBatches} batches
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-slate-400">Est. Spend ({activeModelId.split('-').slice(1, 3).join('-')})</div>
+                      <div className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                        ~${estimator.estUsd.toFixed(3)} USD
+                      </div>
+                    </div>
+                    <div className="col-span-2 text-[10px] text-slate-400 font-mono">
+                      Est. ~{(estimator.estInput / 1000).toFixed(1)}k in / ~{(estimator.estOutput / 1000).toFixed(1)}k out tokens
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              {/* 3. OCR & Persian Post-Processing Toggles */}
+              <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-obsidian-800/60 p-4 space-y-2.5">
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                  <Icons.Sliders className="w-3.5 h-3.5 text-amber-500" />
+                  <span>OCR & Persian Rules</span>
+                </div>
+
+                {[
+                  ['Strict Verbatim Mode ([ناخوانا])', strictVerbatim, setStrictVerbatim],
+                  ['Strip Running Headers & Page #s', stripHeaders, setStripHeaders],
+                  ['Preserve Markdown Headings & Footnotes', preserveMarkdown, setPreserveMarkdown],
+                  ['Persian Normalizer (ی/ک & ZWNJ نیم‌فاصله)', enableNormalization, setEnableNormalization],
+                  ['Unify Digits to Persian (۰-۹)', unifyDigits, setUnifyDigits],
+                ].map(([label, val, setter]) => (
+                  <label key={label} className="flex items-center justify-between gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <span>{label}</span>
+                    <input
+                      type="checkbox"
+                      checked={val}
+                      onChange={(e) => setter(e.target.checked)}
+                      className="rounded text-amber-500 focus:ring-amber-500"
+                    />
+                  </label>
+                ))}
+              </section>
+
+              {/* 4. Pipeline Controls & Live Batch Queue */}
+              <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-obsidian-800/60 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Batch Queue ({completedBatchesCount}/{batches.length})
+                  </span>
+                  {failedBatchesCount > 0 && runState === 'idle' && (
+                    <button
+                      onClick={() => runQueue(true)}
+                      className="text-[11px] font-medium text-amber-600 dark:text-amber-400 hover:underline"
+                    >
+                      Retry Failed ({failedBatchesCount})
+                    </button>
+                  )}
+                </div>
+
+                {/* Action Buttons */}
+                <div className="flex gap-2">
+                  {runState === 'idle' ? (
+                    <button
+                      onClick={() => runQueue(false)}
+                      disabled={!pdfMeta || pdfMeta.isDemo}
+                      className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-semibold bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-obsidian-950 shadow-lg shadow-amber-500/20 transition"
+                    >
+                      <Icons.Play className="w-3.5 h-3.5" />
+                      Start Batch OCR
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        onClick={handlePauseToggle}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-obsidian-950 transition"
+                      >
+                        {runState === 'paused' ? <Icons.Play className="w-3.5 h-3.5" /> : <Icons.Pause className="w-3.5 h-3.5" />}
+                        {runState === 'paused' ? 'Resume' : 'Pause'}
+                      </button>
+                      <button
+                        onClick={handleStop}
+                        className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition"
+                      >
+                        <Icons.Square className="w-3.5 h-3.5" />
+                        Stop
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                {/* Batch Items List */}
+                {batches.length > 0 && (
+                  <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+                    {batches.map((b) => (
+                      <div
+                        key={b.id}
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-obsidian-900 border border-slate-200 dark:border-slate-800 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-medium text-slate-700 dark:text-slate-200">
+                            Batch #{b.index} <span className="font-mono text-[11px] text-slate-400">p.{b.startPage}–{b.endPage}</span>
+                          </div>
+                          {b.outputTokens > 0 && (
+                            <div className="font-mono text-[10px] text-slate-400">
+                              {b.inputTokens} in / {b.outputTokens} out
+                            </div>
+                          )}
+                          {b.error && (
+                            <div className="text-[10px] text-rose-500 truncate max-w-[160px]" title={b.error}>{b.error}</div>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase ${
+                            b.status === 'done' ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' :
+                            b.status === 'running' ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300 animate-pulse' :
+                            b.status === 'error' ? 'bg-rose-500/15 text-rose-500' :
+                            b.status === 'recitation-split' ? 'bg-amber-500/15 text-amber-500' :
+                            'bg-slate-200 dark:bg-slate-800 text-slate-500'
+                          }`}>
+                            {b.status === 'recitation-split' ? 'Split' : b.status}
+                          </span>
+                          {runState === 'idle' && !pdfMeta?.isDemo && (
+                            <button
+                              onClick={() => processSingleBatch(b)}
+                              title="Re-run this batch"
+                              className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-obsidian-800 text-slate-400 hover:text-amber-500 transition"
+                            >
+                              <Icons.RefreshCw className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </aside>
+
+            {/* ====================================================================
+                RIGHT WORKSPACE: Tabbed Reader, Page Editor & Live Telemetry
+                ==================================================================== */}
+            <main className="lg:col-span-8 xl:col-span-8 flex flex-col min-h-[70vh] lg:max-h-[calc(100vh-4rem)]">
+              {/* Workspace Tab Bar + Multi-Format Export Strip */}
+              <div className="px-4 sm:px-6 py-3 border-b border-slate-200 dark:border-slate-800/80 bg-white/60 dark:bg-obsidian-950/30 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-obsidian-800">
+                  <button
+                    onClick={() => setActiveTab('reader')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5 ${
+                      activeTab === 'reader'
+                        ? 'bg-white dark:bg-obsidian-700 text-slate-900 dark:text-amber-400 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <Icons.BookOpen className="w-3.5 h-3.5" />
+                    <span>Reader</span>
+                    <span className="font-persian hidden sm:inline text-[11px] opacity-80">پیش‌نمایش کتاب</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setActiveTab('editor');
+                      if (!selectedEditPage && sortedPages.length > 0) setSelectedEditPage(sortedPages[0].pageNumber);
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5 ${
+                      activeTab === 'editor'
+                        ? 'bg-white dark:bg-obsidian-700 text-slate-900 dark:text-amber-400 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <Icons.Edit className="w-3.5 h-3.5" />
+                    <span>Page Editor</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('logs')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5 ${
+                      activeTab === 'logs'
+                        ? 'bg-white dark:bg-obsidian-700 text-slate-900 dark:text-amber-400 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <Icons.Terminal className="w-3.5 h-3.5" />
+                    <span>Diagnostics</span>
+                    {logs.length > 0 && (
+                      <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-slate-300/70 dark:bg-obsidian-900">{logs.length}</span>
+                    )}
+                  </button>
+                </div>
+
+                {/* Secondary Export Buttons */}
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={handleDownloadHtml}
+                    disabled={sortedPages.length === 0}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-obsidian-800 disabled:opacity-40 transition"
+                  >
+                    .HTML
+                  </button>
+                  <button
+                    onClick={handleDownloadMarkdown}
+                    disabled={sortedPages.length === 0}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-obsidian-800 disabled:opacity-40 transition"
+                  >
+                    .MD
+                  </button>
+                  <button
+                    onClick={handleExportSession}
+                    disabled={sortedPages.length === 0}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-obsidian-800 disabled:opacity-40 transition"
+                  >
+                    <Icons.FolderDown className="w-3.5 h-3.5" />
+                    Session
+                  </button>
+                </div>
+              </div>
+
+              {/* TAB 1: CLEAN RTL BOOK READER */}
+              {activeTab === 'reader' && (
+                <div className="flex-1 flex flex-col overflow-hidden">
+                  {/* Reader Controls Toolbar */}
+                  {sortedPages.length > 0 && (
+                    <div className="px-4 sm:px-6 py-2.5 border-b border-slate-200 dark:border-slate-800/60 flex flex-wrap items-center justify-between gap-3 bg-slate-50/50 dark:bg-obsidian-900/50 text-xs">
+                      <div className="relative flex-1 min-w-[180px] max-w-xs">
+                        <Icons.Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          dir="auto"
+                          value={readerSearch}
+                          onChange={(e) => setReaderSearch(e.target.value)}
+                          placeholder="جست‌وجو در متن کتاب..."
+                          className="w-full pl-8 pr-3 py-1.5 rounded-lg text-xs font-persian bg-white dark:bg-obsidian-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                        />
+                      </div>
+                      <div className="flex items-center gap-4 text-slate-500 dark:text-slate-400">
+                        <label className="flex items-center gap-2">
+                          <span>Size {readerFontSize}px</span>
+                          <input
+                            type="range"
+                            min="14"
+                            max="26"
+                            value={readerFontSize}
+                            onChange={(e) => setReaderFontSize(Number(e.target.value))}
+                            className="w-20 accent-amber-500"
+                          />
+                        </label>
+                        <label className="hidden sm:flex items-center gap-2">
+                          <span>Leading {readerLineHeight.toFixed(1)}</span>
+                          <input
+                            type="range"
+                            min="1.5"
+                            max="2.6"
+                            step="0.1"
+                            value={readerLineHeight}
+                            onChange={(e) => setReaderLineHeight(Number(e.target.value))}
+                            className="w-20 accent-amber-500"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Reader Canvas */}
+                  <div className="flex-1 overflow-y-auto p-5 sm:p-8">
+                    {sortedPages.length === 0 ? (
+                      <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto py-16 space-y-4">
+                        <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500">
+                          <Icons.BookOpen className="w-8 h-8" />
+                        </div>
+                        <div>
+                          <h2 className="text-lg font-semibold">Ready to Transcribe Your Persian Book</h2>
+                          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
+                            Add your Gemini API key on the left, drop a scanned Persian PDF, and click <strong>Start Batch OCR</strong>—or inspect the RTL reader and PDF export immediately with our sample book.
+                          </p>
+                        </div>
+                        <button
+                          onClick={handleLoadDemo}
+                          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-amber-500 hover:bg-amber-400 text-obsidian-950 shadow-lg shadow-amber-500/20 transition"
+                        >
+                          <Icons.Sparkles className="w-4 h-4" />
+                          Load 3-Page Persian Demo Sample
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="max-w-3xl mx-auto space-y-8">
+                        {filteredReaderPages.map((p) => {
+                          const text = getPageText(p);
+                          return (
+                            <article
+                              key={p.pageNumber}
+                              dir="rtl"
+                              className="font-persian rounded-2xl bg-white dark:bg-obsidian-800/70 border border-slate-200 dark:border-slate-800 p-6 sm:p-9 shadow-sm"
+                              style={{ fontSize: `${readerFontSize}px`, lineHeight: readerLineHeight }}
+                            >
+                              <div className="flex items-center justify-between pb-3 mb-5 border-b border-slate-100 dark:border-slate-700/60 text-xs font-sans" dir="ltr">
+                                <span className="font-mono text-slate-400">Page {p.pageNumber}</span>
+                                <div className="flex items-center gap-2">
+                                  {p.illegibleCount > 0 && (
+                                    <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 text-[11px]">
+                                      {p.illegibleCount} [ناخوانا]
+                                    </span>
+                                  )}
+                                  <button
+                                    onClick={() => { setSelectedEditPage(p.pageNumber); setActiveTab('editor'); }}
+                                    className="text-slate-400 hover:text-amber-500 transition"
+                                  >
+                                    Edit
+                                  </button>
+                                </div>
+                              </div>
+                              <div>{renderHighlightedPersianText(text)}</div>
+                            </article>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 2: PAGE-BY-PAGE EDITOR */}
+              {activeTab === 'editor' && (
+                <div className="flex-1 flex flex-col overflow-hidden p-4 sm:p-6 space-y-4">
+                  {sortedPages.length === 0 ? (
+                    <div className="flex-1 flex items-center justify-center text-sm text-slate-500">
+                      No processed pages yet. Run OCR or load the demo sample.
+                    </div>
+                  ) : (
+                    <>
+                      {/* Page Selector Strip */}
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                          <label className="text-xs font-medium text-slate-500">Page:</label>
+                          <select
+                            value={selectedEditPage || sortedPages[0].pageNumber}
+                            onChange={(e) => setSelectedEditPage(Number(e.target.value))}
+                            className="px-3 py-1.5 rounded-lg text-xs font-mono bg-white dark:bg-obsidian-800 border border-slate-300 dark:border-slate-700"
+                          >
+                            {sortedPages.map((p) => (
+                              <option key={p.pageNumber} value={p.pageNumber}>
+                                Page {p.pageNumber} ({getPageText(p).length} chars)
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => setEditorShowRaw(!editorShowRaw)}
+                            className="px-2.5 py-1.5 rounded-lg text-xs border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-obsidian-800"
+                          >
+                            {editorShowRaw ? 'Viewing: Raw Gemini Output' : 'Viewing: Normalized / Edited'}
+                          </button>
+                          {!pdfMeta?.isDemo && (
+                            <button
+                              onClick={() => handleRerunSinglePage(selectedEditPage || sortedPages[0].pageNumber)}
+                              disabled={rerunningPage}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 disabled:opacity-40"
+                            >
+                              <Icons.RefreshCw className={`w-3.5 h-3.5 ${rerunningPage ? 'animate-spin' : ''}`} />
+                              Re-run Page
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {(() => {
+                        const current = pages[selectedEditPage] || sortedPages[0];
+                        const displayed = editorShowRaw ? current.rawText : getPageText(current);
+                        const isLowTextAnomaly = avgCharCount > 150 && displayed.length < avgCharCount * 0.35;
+
+                        return (
+                          <div className="flex-1 flex flex-col space-y-2.5 min-h-0">
+                            {isLowTextAnomaly && (
+                              <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs">
+                                <Icons.AlertTriangle className="w-4 h-4 shrink-0" />
+                                <span>
+                                  Low-text anomaly detected ({displayed.length} chars vs. book average {avgCharCount} chars). Check if this page was partially skipped.
+                                </span>
+                              </div>
+                            )}
+
+                            <textarea
+                              dir="rtl"
+                              readOnly={editorShowRaw}
+                              value={displayed}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setPages((prev) => ({
+                                  ...prev,
+                                  [current.pageNumber]: {
+                                    ...prev[current.pageNumber],
+                                    editedText: val,
+                                    illegibleCount: (val.match(/\[ناخوانا/g) || []).length,
+                                  },
+                                }));
+                              }}
+                              className="flex-1 w-full p-5 rounded-2xl font-persian text-base leading-9 bg-white dark:bg-obsidian-800/80 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-500/40 resize-none"
+                            />
+
+                            <div className="flex items-center justify-between text-xs text-slate-500 font-mono">
+                              <span>{displayed.length} chars · {displayed.split(/\s+/).filter(Boolean).length} words</span>
+                              {current.editedText !== null && !editorShowRaw && (
+                                <button
+                                  onClick={() => setPages((prev) => ({
+                                    ...prev,
+                                    [current.pageNumber]: { ...prev[current.pageNumber], editedText: null },
+                                  }))}
+                                  className="text-amber-600 dark:text-amber-400 hover:underline font-sans"
+                                >
+                                  Reset Manual Edits
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* TAB 3: LIVE DIAGNOSTICS & TELEMETRY */}
+              {activeTab === 'logs' && (
+                <div className="flex-1 flex flex-col overflow-hidden p-4 sm:p-6 space-y-4">
+                  {/* Telemetry KPIs */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="rounded-xl p-3.5 bg-white dark:bg-obsidian-800/70 border border-slate-200 dark:border-slate-800">
+                      <div className="text-[11px] uppercase tracking-wider text-slate-400">Input Tokens</div>
+                      <div className="text-xl font-mono font-semibold mt-1">{telemetry.inputTokens.toLocaleString()}</div>
+                    </div>
+                    <div className="rounded-xl p-3.5 bg-white dark:bg-obsidian-800/70 border border-slate-200 dark:border-slate-800">
+                      <div className="text-[11px] uppercase tracking-wider text-slate-400">Output Tokens</div>
+                      <div className="text-xl font-mono font-semibold mt-1">{telemetry.outputTokens.toLocaleString()}</div>
+                    </div>
+                    <div className="rounded-xl p-3.5 bg-white dark:bg-obsidian-800/70 border border-slate-200 dark:border-slate-800">
+                      <div className="text-[11px] uppercase tracking-wider text-slate-400">Live Est. Spend</div>
+                      <div className="text-xl font-mono font-semibold text-emerald-600 dark:text-emerald-400 mt-1">
+                        ${liveSpendUsd.toFixed(4)}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Activity Log Console */}
+                  <div className="flex-1 rounded-2xl bg-slate-900 dark:bg-obsidian-950 border border-slate-800 p-4 overflow-y-auto font-mono text-xs space-y-2">
+                    {logs.length === 0 ? (
+                      <div className="text-slate-500">No activity logged yet. Test your API key, load a PDF, or try the demo sample.</div>
+                    ) : (
+                      logs.map((entry) => (
+                        <div key={entry.id} className="flex items-start gap-2.5 leading-relaxed">
+                          <span className="text-slate-500 shrink-0">[{entry.time}]</span>
+                          <span className={
+                            entry.level === 'success' ? 'text-emerald-400' :
+                            entry.level === 'error' ? 'text-rose-400' :
+                            entry.level === 'warning' ? 'text-amber-400' :
+                            'text-slate-300'
+                          }>
+                            {entry.message}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </main>
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
