@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CorpusBuilder — Local Parallel Corpus Aligner &amp; PDF Splitter</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="/static/app.js?v=5"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
+  <style>
+    [x-cloak] { display: none !important; }
+    .bidi-text {
+      unicode-bidi: plaintext;
+      font-family: "Segoe UI", Tahoma, system-ui, -apple-system, sans-serif;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen antialiased" x-data="corpusApp()" x-init="init()" @keydown.window="handleKeydown($event)">
+
+  <!-- Top Navigation Bar -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 sm:gap-5">
+        <button @click="goHome()" class="flex items-center gap-2 text-left group">
+          <span class="w-8 h-8 rounded-lg bg-indigo-600 text-white font-bold text-sm flex items-center justify-center shadow-sm">CB</span>
+          <div>
+            <div class="font-semibold text-slate-900 leading-tight group-hover:text-indigo-600 transition">CorpusBuilder</div>
+            <div class="text-[11px] text-slate-500 leading-tight hidden sm:block">Book Rules + LaBSE Aligner</div>
+          </div>
+        </button>
+
+        <!-- Tool Mode Switcher -->
+        <nav class="inline-flex items-center rounded-xl bg-slate-100 p-1 border border-slate-200/80">
+          <button type="button"
+                  @click="activeTool = 'aligner'"
+                  class="px-3 py-1 rounded-lg text-xs font-semibold transition"
+                  :class="activeTool === 'aligner' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'">
+            Parallel Aligner
+          </button>
+          <button type="button"
+                  @click="activeTool = 'splitter'"
+                  class="px-3 py-1 rounded-lg text-xs font-semibold transition flex items-center gap-1.5"
+                  :class="activeTool === 'splitter' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'">
+            <span>PDF Splitter</span>
+            <span class="text-[10px] px-1.5 py-0.2 rounded-full bg-indigo-100 text-indigo-700 font-medium">FolioSplit</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <template x-if="activeTool === 'aligner' && view !== 'setup'">
+          <button @click="goHome()"
+                  class="px-3 py-1.5 text-sm font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition">
+            + New Job
+          </button>
+        </template>
+        <span class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+          Local &amp; Deterministic
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Toast Notification -->
+  <div x-show="toast.show" x-cloak x-transition
+       class="fixed bottom-5 right-5 z-50 max-w-md px-4 py-3 rounded-xl shadow-lg border text-sm font-medium flex items-center gap-2.5"
+       :class="toast.type === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-slate-900 border-slate-800 text-white'">
+    <span x-text="toast.message"></span>
+    <button @click="toast.show = false" class="ml-2 opacity-70 hover:opacity-100">&times;</button>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- WORKSPACE A: EMBEDDED FOLIOSPLIT PDF SPLITTER (STATE PERSISTED)       -->
+  <!-- ===================================================================== -->
+  <section x-show="activeTool === 'splitter'" x-cloak class="flex flex-col" style="height: calc(100vh - 3.5rem);">
+    <!-- Direct Handoff Toolbar -->
+    <div class="bg-indigo-50 border-b border-indigo-200 px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <div class="text-xs text-indigo-950 flex flex-wrap items-center gap-2">
+        <span class="font-semibold">Aligner Handoff:</span>
+        <span class="text-indigo-800">Split &amp; strip footnotes below, then push selected chapters straight into the Aligner as clean <code>.txt</code> files.</span>
+        <span x-show="srcFiles.length > 0 || tgtFiles.length > 0"
+              class="px-2 py-0.5 rounded-full bg-white border border-indigo-200 text-[11px] font-medium text-indigo-800"
+              x-text="'Staged: ' + srcFiles.length + ' src / ' + tgtFiles.length + ' tgt'"></span>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button"
+                @click="sendFromSplitter('src')"
+                :disabled="importingFromSplitter"
+                class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 shadow-sm transition">
+          <span x-show="!importingFromSplitter">Send Selected → Aligner Source</span>
+          <span x-show="importingFromSplitter">Extracting…</span>
+        </button>
+        <button type="button"
+                @click="sendFromSplitter('tgt')"
+                :disabled="importingFromSplitter"
+                class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 shadow-sm transition">
+          <span x-show="!importingFromSplitter">Send Selected → Aligner Target</span>
+          <span x-show="importingFromSplitter">Extracting…</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Unmodified FolioSplit HTML loaded from static/splitter.html -->
+    <iframe id="splitterFrame"
+            src="/static/splitter.html"
+            title="FolioSplit Studio V2"
+            class="w-full flex-1 border-0 bg-[#FAF9F7]"></iframe>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- WORKSPACE B: PARALLEL CORPUS ALIGNER                                  -->
+  <!-- ===================================================================== -->
+  <main x-show="activeTool === 'aligner'" class="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+    <!-- =================================================================== -->
+    <!-- STATE 1: SETUP & UPLOAD PANEL                                       -->
+    <!-- =================================================================== -->
+    <section x-show="view === 'setup'" x-cloak class="space-y-6">
+
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 class="text-lg font-semibold text-slate-900">Build a Parallel Corpus</h1>
+            <p class="text-sm text-slate-500">
+              Drop pre-split chapters (<code class="text-xs bg-slate-100 px-1 py-0.5 rounded">.txt</code>, <code class="text-xs bg-slate-100 px-1 py-0.5 rounded">.md</code>, <code class="text-xs bg-slate-100 px-1 py-0.5 rounded">.docx</code>) or
+              <button type="button" @click="activeTool = 'splitter'" class="text-indigo-600 hover:underline font-medium">split a book PDF in FolioSplit</button>.
+            </p>
+          </div>
+
+          <!-- Language Pair Selector -->
+          <div class="flex items-center gap-2">
+            <select x-model="config.src_lang" @change="refreshPairingPreview()"
+                    class="px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <template x-for="lang in languages" :key="lang.code">
+                <option :value="lang.code" x-text="lang.label"></option>
+              </template>
+            </select>
+            <button type="button" @click="swapLanguages()" title="Swap languages"
+                    class="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 transition">
+              &#8646;
+            </button>
+            <select x-model="config.tgt_lang" @change="refreshPairingPreview()"
+                    class="px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <template x-for="lang in languages" :key="lang.code">
+                <option :value="lang.code" x-text="lang.label"></option>
+              </template>
+            </select>
+          </div>
+        </div>
+
+        <!-- Dual File / Folder Dropzones -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+          <!-- Source Dropzone -->
+          <div class="rounded-xl border-2 border-dashed p-5 transition flex flex-col justify-between gap-4"
+               :class="dragOver === 'src' ? 'border-indigo-500 bg-indigo-50/50' : 'border-slate-300 bg-slate-50/50 hover:border-slate-400'"
+               @dragover.prevent="dragOver = 'src'"
+               @dragleave.prevent="dragOver = null"
+               @drop.prevent="handleDrop($event, 'src')">
+            <div class="space-y-1">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold uppercase tracking-wider text-indigo-600">Source Chapters (<span x-text="config.src_lang"></span>)</span>
+                <button x-show="srcFiles.length > 0" @click="clearFiles('src')" type="button"
+                        class="text-xs text-slate-500 hover:text-rose-600">Clear</button>
+              </div>
+              <p class="text-sm text-slate-600" x-show="srcFiles.length === 0">
+                Drag &amp; drop files/folders here, or send chapters from PDF Splitter.
+              </p>
+              <div x-show="srcFiles.length > 0" class="pt-1">
+                <div class="text-sm font-medium text-slate-900" x-text="srcFiles.length + ' file(s) selected'"></div>
+                <div class="text-xs text-slate-500 truncate mt-0.5"
+                     x-text="srcFiles.slice(0, 4).map(f => f.name).join(', ') + (srcFiles.length > 4 ? ' …' : '')"></div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap gap-2">
+              <label class="cursor-pointer px-3 py-1.5 text-xs font-medium rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 transition">
+                Select File(s)
+                <input type="file" class="hidden" multiple accept=".txt,.md,.docx" @change="handleFileInput($event, 'src')" />
+              </label>
+              <label class="cursor-pointer px-3 py-1.5 text-xs font-medium rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 transition">
+                Select Folder
+                <input type="file" class="hidden" webkitdirectory directory multiple @change="handleFileInput($event, 'src')" />
+              </label>
+              <button type="button" @click="activeTool = 'splitter'"
+                      class="px-3 py-1.5 text-xs font-medium rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 transition">
+                Split PDF
+              </button>
+            </div>
+          </div>
+
+          <!-- Target Dropzone -->
+          <div class="rounded-xl border-2 border-dashed p-5 transition flex flex-col justify-between gap-4"
+               :class="dragOver === 'tgt' ? 'border-indigo-500 bg-indigo-50/50' : 'border-slate-300 bg-slate-50/50 hover:border-slate-400'"
+               @dragover.prevent="dragOver = 'tgt'"
+               @dragleave.prevent="dragOver = null"
+               @drop.prevent="handleDrop($event, 'tgt')">
+            <div class="space-y-1">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold uppercase tracking-wider text-emerald-600">Target Chapters (<span x-text="config.tgt_lang"></span>)</span>
+                <button x-show="tgtFiles.length > 0" @click="clearFiles('tgt')" type="button"
+                        class="text-xs text-slate-500 hover:text-rose-600">Clear</button>
+              </div>
+              <p class="text-sm text-slate-600" x-show="tgtFiles.length === 0">
+                Drag &amp; drop files/folders here, or send chapters from PDF Splitter.
+              </p>
+              <div x-show="tgtFiles.length > 0" class="pt-1">
+                <div class="text-sm font-medium text-slate-900" x-text="tgtFiles.length + ' file(s) selected'"></div>
+                <div class="text-xs text-slate-500 truncate mt-0.5"
+                     x-text="tgtFiles.slice(0, 4).map(f => f.name).join(', ') + (tgtFiles.length > 4 ? ' …' : '')"></div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap gap-2">
+              <label class="cursor-pointer px-3 py-1.5 text-xs font-medium rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 transition">
+                Select File(s)
+                <input type="file" class="hidden" multiple accept=".txt,.md,.docx" @change="handleFileInput($event, 'tgt')" />
+              </label>
+              <label class="cursor-pointer px-3 py-1.5 text-xs font-medium rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 transition">
+                Select Folder
+                <input type="file" class="hidden" webkitdirectory directory multiple @change="handleFileInput($event, 'tgt')" />
+              </label>
+              <button type="button" @click="activeTool = 'splitter'"
+                      class="px-3 py-1.5 text-xs font-medium rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 transition">
+                Split PDF
+              </button>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Automatic Chapter Pairing Preview -->
+        <div x-show="pairingPreview !== null" x-cloak class="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-sm font-semibold text-slate-800">
+              Chapter Pairing Preview
+              <span class="ml-2 px-2 py-0.5 text-xs rounded-full bg-emerald-100 text-emerald-800"
+                    x-text="(pairingPreview?.pairs?.length || 0) + ' paired'"></span>
+              <span x-show="(pairingPreview?.unmatched_src?.length || 0) + (pairingPreview?.unmatched_tgt?.length || 0) > 0"
+                    class="ml-1 px-2 py-0.5 text-xs rounded-full bg-amber-100 text-amber-800"
+                    x-text="((pairingPreview?.unmatched_src?.length || 0) + (pairingPreview?.unmatched_tgt?.length || 0)) + ' unmatched'"></span>
+            </div>
+            <span x-show="previewLoading" class="text-xs text-slate-500">Checking pairing…</span>
+          </div>
+
+          <div x-show="pairingPreview?.pairs?.length > 0" class="max-h-44 overflow-y-auto divide-y divide-slate-200 bg-white rounded-lg border border-slate-200">
+            <template x-for="pair in (pairingPreview?.pairs || [])" :key="pair.chapter_index">
+              <div class="px-3 py-1.5 text-xs flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono shrink-0" x-text="'#' + (pair.chapter_index + 1)"></span>
+                  <span class="font-medium text-slate-800 truncate" dir="auto" x-text="pair.src_filename"></span>
+                </div>
+                <span class="text-emerald-600 font-semibold shrink-0">&harr;</span>
+                <span class="font-medium text-slate-800 truncate text-right" dir="auto" x-text="pair.tgt_filename"></span>
+              </div>
+            </template>
+          </div>
+
+          <div x-show="pairingPreview && pairingPreview.pairs.length === 0"
+               class="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+            No matching chapter pairs found. Make sure source and target chapter filenames share a stem or chapter number (e.g., <code>Chapter 1_EN.txt</code> and <code>Chapter 1_FA.txt</code>).
+          </div>
+
+          <div x-show="(pairingPreview?.unmatched_src?.length || 0) > 0 || (pairingPreview?.unmatched_tgt?.length || 0) > 0"
+               class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 space-y-1">
+            <div x-show="(pairingPreview?.unmatched_src?.length || 0) > 0">
+              <span class="font-semibold">Unmatched Source (will be skipped):</span>
+              <span x-text="pairingPreview.unmatched_src.join(', ')"></span>
+            </div>
+            <div x-show="(pairingPreview?.unmatched_tgt?.length || 0) > 0">
+              <span class="font-semibold">Unmatched Target (will be skipped):</span>
+              <span x-text="pairingPreview.unmatched_tgt.join(', ')"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Job Label + Collapsible Advanced Settings + Submit -->
+        <div class="space-y-3 pt-1">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-3 flex-1">
+              <input type="text" x-model="jobLabel" placeholder="Corpus / Book name (optional)"
+                     class="w-full sm:max-w-xs px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              <button type="button" @click="showAdvanced = !showAdvanced"
+                      class="text-xs font-medium text-slate-600 hover:text-indigo-600 whitespace-nowrap flex items-center gap-1">
+                <span x-text="showAdvanced ? '▾ Hide Advanced' : '▸ Advanced Settings'"></span>
+              </button>
+            </div>
+
+            <button type="button"
+                    @click="startBuild()"
+                    :disabled="submitting || !canSubmit()"
+                    class="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed shadow-sm transition">
+              <span x-show="!submitting">Build Corpus</span>
+              <span x-show="submitting">Uploading &amp; Starting…</span>
+            </button>
+          </div>
+
+          <!-- Advanced Settings Drawer -->
+          <div x-show="showAdvanced" x-cloak x-transition
+               class="rounded-xl border border-slate-200 bg-slate-50 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Sentence Segmenter</label>
+              <select x-model="config.sat_model"
+                      class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">
+                <option value="rules">Book Rules — EN/FA Punctuation (Recommended)</option>
+                <option value="sat-12l-sm">sat-12l-sm (Neural — Unpunctuated/OCR)</option>
+                <option value="sat-3l-sm">sat-3l-sm (Neural — Fast CPU)</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">
+                Auto-Accept Threshold: <span class="font-mono font-semibold text-emerald-700" x-text="Number(config.accept_threshold).toFixed(2)"></span>
+              </label>
+              <input type="range" min="0.45" max="0.90" step="0.01" x-model.number="config.accept_threshold" class="w-full accent-indigo-600" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">
+                Review Floor Threshold: <span class="font-mono font-semibold text-amber-700" x-text="Number(config.review_threshold).toFixed(2)"></span>
+              </label>
+              <input type="range" min="0.20" max="0.75" step="0.01" x-model.number="config.review_threshold" class="w-full accent-amber-500" />
+            </div>
+
+            <div class="flex items-center gap-2 pt-4">
+              <input id="useCacheChk" type="checkbox" x-model="config.use_cache" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+              <label for="useCacheChk" class="text-xs text-slate-700 cursor-pointer">Reuse cached segments &amp; LaBSE embeddings</label>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Recent Jobs + Multi-Job General Corpus Exporter -->
+      <div x-show="recentJobs.length > 0" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-semibold text-slate-800">Recent Jobs</h2>
+            <p class="text-xs text-slate-500" x-show="completedJobs().length > 0">
+              Check completed jobs below to merge and export them as a unified Mizan-style general corpus.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-3">
+            <template x-if="completedJobs().length > 0">
+              <div class="flex items-center gap-2 text-xs">
+                <button type="button" @click="selectAllCompletedJobs()" class="text-indigo-600 hover:underline font-medium">
+                  Select All Completed
+                </button>
+                <span x-show="selectedJobIds.length > 0" class="text-slate-300">|</span>
+                <button type="button" @click="clearSelectedJobs()" x-show="selectedJobIds.length > 0"
+                        class="text-slate-500 hover:text-rose-600">
+                  Clear (<span x-text="selectedJobIds.length"></span>)
+                </button>
+              </div>
+            </template>
+
+            <!-- Bulk cleanup for failed/cancelled jobs -->
+            <template x-if="inactiveJobs().length > 0">
+              <div class="flex items-center gap-1.5 text-xs">
+                <button type="button"
+                        x-show="!confirmCleanInactive"
+                        @click="confirmCleanInactive = true"
+                        class="px-2 py-1 rounded-md border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 font-medium transition">
+                  Clean Failed/Cancelled (<span x-text="inactiveJobs().length"></span>)
+                </button>
+                <template x-if="confirmCleanInactive">
+                  <div class="inline-flex items-center gap-1">
+                    <button type="button"
+                            @click="cleanInactiveJobs()"
+                            :disabled="cleaningInactive"
+                            class="px-2 py-1 rounded-md bg-rose-600 text-white hover:bg-rose-700 font-semibold disabled:opacity-40">
+                      <span x-show="!cleaningInactive">Confirm Delete (<span x-text="inactiveJobs().length"></span>)</span>
+                      <span x-show="cleaningInactive">Deleting…</span>
+                    </button>
+                    <button type="button"
+                            @click="confirmCleanInactive = false"
+                            class="px-2 py-1 rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50">
+                      Cancel
+                    </button>
+                  </div>
+                </template>
+              </div>
+            </template>
+
+            <button type="button" @click="fetchRecentJobs()" class="text-xs text-slate-500 hover:text-indigo-600">Refresh</button>
+          </div>
+        </div>
+
+        <!-- General Corpus Export Panel -->
+        <div x-show="selectedJobIds.length > 0" x-cloak x-transition
+             class="rounded-xl border border-indigo-200 bg-indigo-50/60 p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-sm font-semibold text-indigo-950">
+              General Corpus Export
+              <span class="ml-2 px-2 py-0.5 text-xs rounded-full bg-indigo-100 text-indigo-800"
+                    x-text="selectedJobIds.length + ' job(s) · ~' + selectedPairsEstimate().toLocaleString() + ' pairs'"></span>
+            </div>
+            <button type="button"
+                    @click="exportGeneralCorpus()"
+                    :disabled="corpusExport.exporting"
+                    class="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 shadow-sm transition">
+              <span x-show="!corpusExport.exporting">Export Combined Corpus</span>
+              <span x-show="corpusExport.exporting">Building Corpus Archive…</span>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div>
+              <label class="block font-medium text-slate-700 mb-1">Corpus Name</label>
+              <input type="text" x-model="corpusExport.name" placeholder="e.g. persian_lit_corpus"
+                     class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+
+            <div>
+              <label class="block font-medium text-slate-700 mb-1">Export Format</label>
+              <select x-model="corpusExport.fmt"
+                      class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white">
+                <option value="mizan_bundle">Mizan Bundle (.zip: Bitext + TMX + Parquet + JSONL + Card)</option>
+                <option value="moses_zip">Moses Bitext Only (.zip: .en + .fa + Card)</option>
+                <option value="tmx">Combined .TMX (Trados / memoQ)</option>
+                <option value="parquet">Combined .Parquet (Hugging Face)</option>
+                <option value="jsonl">Combined .JSONL (LLM / NMT)</option>
+                <option value="tsv">Combined .TSV</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="block font-medium text-slate-700 mb-1">Min Similarity Override (optional)</label>
+              <input type="number" min="0" max="1" step="0.01" x-model="corpusExport.min_similarity"
+                     placeholder="Use each job's accepted"
+                     class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+
+            <div class="flex flex-col justify-center gap-1.5 pt-1">
+              <label class="inline-flex items-center gap-1.5 text-slate-700 cursor-pointer">
+                <input type="checkbox" x-model="corpusExport.deduplicate" class="rounded border-slate-300 text-indigo-600" />
+                Deduplicate identical pairs
+              </label>
+              <label class="inline-flex items-center gap-1.5 text-slate-700 cursor-pointer">
+                <input type="checkbox" x-model="corpusExport.include_review"
+                       :disabled="corpusExport.min_similarity !== ''"
+                       class="rounded border-slate-300 text-indigo-600 disabled:opacity-40" />
+                Include Review rows
+              </label>
+              <label class="inline-flex items-center gap-1.5 text-slate-700 cursor-pointer"
+                     x-show="corpusExport.fmt === 'mizan_bundle' || corpusExport.fmt === 'moses_zip'">
+                <input type="checkbox" x-model="corpusExport.include_splits" class="rounded border-slate-300 text-indigo-600" />
+                Add train / valid / test splits
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Job Rows -->
+        <div class="divide-y divide-slate-100">
+          <template x-for="job in recentJobs" :key="job.job_id">
+            <div @click="renamingJobId !== job.job_id && openJob(job.job_id)"
+                 class="py-2.5 px-2 -mx-2 rounded-lg hover:bg-slate-50 cursor-pointer flex flex-wrap items-center justify-between gap-3 transition"
+                 :class="isJobSelected(job.job_id) ? 'bg-indigo-50/40' : ''">
+
+              <div class="flex items-center gap-3 min-w-0 flex-1">
+                <input type="checkbox"
+                       :disabled="job.progress.stage !== 'completed'"
+                       :checked="isJobSelected(job.job_id)"
+                       @click.stop="toggleJobSelection(job.job_id)"
+                       :title="job.progress.stage === 'completed' ? 'Include in General Corpus export' : 'Only completed jobs can be exported'"
+                       class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-25 cursor-pointer shrink-0" />
+
+                <div class="min-w-0 flex-1">
+                  <!-- Normal Title Display -->
+                  <template x-if="renamingJobId !== job.job_id">
+                    <div class="text-sm font-medium text-slate-900 truncate" x-text="job.job_label"></div>
+                  </template>
+
+                  <!-- Inline Rename Input -->
+                  <template x-if="renamingJobId === job.job_id">
+                    <div class="flex flex-wrap items-center gap-1.5 mb-1" @click.stop>
+                      <input type="text"
+                             x-model="renameJobDraft"
+                             :id="'rename-job-' + job.job_id"
+                             @keydown.enter.stop.prevent="saveRenameJob(job)"
+                             @keydown.escape.stop.prevent="cancelRenameJob()"
+                             class="px-2 py-1 text-sm rounded-md border border-indigo-400 bg-white text-slate-900 w-56 sm:w-72 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                      <button type="button"
+                              @click.stop="saveRenameJob(job)"
+                              :disabled="busyJobId === job.job_id"
+                              class="px-2.5 py-1 text-xs font-semibold rounded-md bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40">
+                        Save
+                      </button>
+                      <button type="button"
+                              @click.stop="cancelRenameJob()"
+                              class="px-2 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-600 hover:bg-slate-50">
+                        Cancel
+                      </button>
+                    </div>
+                  </template>
+
+                  <div class="text-xs text-slate-500">
+                    <span class="font-mono text-[11px] text-slate-400" x-text="job.job_id"></span>
+                    &middot;
+                    <span x-text="job.config.src_lang.toUpperCase() + ' → ' + job.config.tgt_lang.toUpperCase()"></span>
+                    &middot;
+                    <span x-text="job.chapter_pairs.length + ' chapter(s)'"></span>
+                    <template x-if="job.summary">
+                      <span>
+                        &middot;
+                        <span class="text-emerald-700 font-medium" x-text="job.summary.accepted + ' accepted'"></span>
+                        <span x-show="job.summary.review > 0" class="text-amber-700" x-text="' / ' + job.summary.review + ' review'"></span>
+                      </span>
+                    </template>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Row Actions + Status Badge -->
+              <div class="flex items-center gap-1.5 shrink-0" @click.stop>
+                <template x-if="confirmDeleteJobId !== job.job_id">
+                  <div class="flex items-center gap-1.5">
+                    <button type="button"
+                            @click.stop="startRenameJob(job)"
+                            :disabled="busyJobId === job.job_id"
+                            title="Rename job"
+                            class="px-2 py-1 text-xs font-medium rounded-md border border-slate-200 bg-white text-slate-600 hover:text-indigo-700 hover:border-indigo-200 hover:bg-indigo-50/60 disabled:opacity-40 transition">
+                      Rename
+                    </button>
+                    <button type="button"
+                            @click.stop="requestDeleteJob(job)"
+                            :disabled="busyJobId === job.job_id || !isJobDeletable(job)"
+                            :title="isJobDeletable(job) ? 'Delete job permanently' : 'Cancel running job before deleting'"
+                            class="px-2 py-1 text-xs font-medium rounded-md border border-slate-200 bg-white text-slate-600 hover:text-rose-700 hover:border-rose-200 hover:bg-rose-50 disabled:opacity-30 transition">
+                      Delete
+                    </button>
+                  </div>
+                </template>
+
+                <template x-if="confirmDeleteJobId === job.job_id">
+                  <div class="flex items-center gap-1">
+                    <button type="button"
+                            @click.stop="confirmDeleteJob(job)"
+                            :disabled="busyJobId === job.job_id"
+                            class="px-2.5 py-1 text-xs font-semibold rounded-md bg-rose-600 text-white hover:bg-rose-700 disabled:opacity-40 transition">
+                      Confirm Delete
+                    </button>
+                    <button type="button"
+                            @click.stop="cancelDeleteJob()"
+                            class="px-2 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-600 hover:bg-slate-50 transition">
+                      Cancel
+                    </button>
+                  </div>
+                </template>
+
+                <span class="px-2.5 py-0.5 rounded-full text-xs font-medium capitalize ml-1"
+                      :class="stageBadgeClass(job.progress.stage)"
+                      x-text="job.progress.stage.replace('_', ' ')"></span>
+              </div>
+
+            </div>
+          </template>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- STATE 2: LIVE PIPELINE PROGRESS                                     -->
+    <!-- =================================================================== -->
+    <section x-show="view === 'progress'" x-cloak class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-6">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-semibold text-slate-900" x-text="activeJob?.job_label || 'Running Alignment Job'"></h2>
+          <p class="text-sm text-slate-500" x-text="progress.message || 'Starting pipeline…'"></p>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-sm font-mono font-semibold text-indigo-600" x-text="Math.round(progress.percent || 0) + '%'"></span>
+          <button x-show="!progress.terminal" @click="cancelActiveJob()"
+                  class="px-3 py-1.5 text-xs font-medium rounded-lg border border-rose-200 text-rose-700 bg-rose-50 hover:bg-rose-100 transition">
+            Cancel Job
+          </button>
+        </div>
+      </div>
+
+      <!-- 4-Stage Stepper -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <template x-for="(step, idx) in stageSteps" :key="step.id">
+          <div class="rounded-xl border p-3 transition"
+               :class="stepCardClass(idx)">
+            <div class="flex items-center justify-between text-xs font-semibold">
+              <span x-text="(idx + 1) + '. ' + step.label"></span>
+              <span x-show="stageIndex(progress.stage) > idx">&#10003;</span>
+            </div>
+            <div class="text-[11px] opacity-75 mt-0.5" x-text="step.hint"></div>
+          </div>
+        </template>
+      </div>
+
+      <!-- Progress Bar & Chapter Counter -->
+      <div class="space-y-2">
+        <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+          <div class="h-full transition-all duration-300 rounded-full"
+               :class="progress.stage === 'failed' ? 'bg-rose-500' : progress.stage === 'cancelled' ? 'bg-slate-400' : 'bg-indigo-600'"
+               :style="'width: ' + Math.max(2, Math.min(100, progress.percent || 0)) + '%'"></div>
+        </div>
+        <div class="flex flex-wrap items-center justify-between text-xs text-slate-500 gap-2">
+          <div x-show="progress.details?.total_chapters">
+            Chapter <span class="font-semibold text-slate-700" x-text="progress.details.current_chapter || 0"></span>
+            of <span class="font-semibold text-slate-700" x-text="progress.details.total_chapters"></span>
+            <span x-show="progress.details?.chapter_label" x-text="'(' + progress.details.chapter_label + ')'"></span>
+          </div>
+          <div x-show="progress.details?.total_src_sentences">
+            Segmented <span class="font-mono" x-text="progress.details.total_src_sentences"></span> src /
+            <span class="font-mono" x-text="progress.details.total_tgt_sentences"></span> tgt sentences
+          </div>
+        </div>
+      </div>
+
+      <!-- Error / Cancelled Callout -->
+      <div x-show="progress.stage === 'failed' || progress.stage === 'cancelled'"
+           class="rounded-xl border p-4 text-sm flex items-center justify-between gap-3"
+           :class="progress.stage === 'failed' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-slate-100 border-slate-200 text-slate-700'">
+        <span x-text="progress.error || progress.message"></span>
+        <button @click="goHome()" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50">
+          Back to Setup
+        </button>
+      </div>
+
+      <!-- Collapsible Diagnostic Logs -->
+      <div>
+        <button @click="showLogs = !showLogs" class="text-xs font-medium text-slate-500 hover:text-slate-800">
+          <span x-text="showLogs ? '▾ Hide Logs' : '▸ Show Pipeline Logs'"></span>
+        </button>
+        <div x-show="showLogs" x-cloak class="mt-2 bg-slate-900 text-slate-200 rounded-xl p-3 font-mono text-xs max-h-48 overflow-y-auto space-y-1">
+          <template x-for="(line, i) in (progress.logs_tail || [])" :key="i">
+            <div x-text="line"></div>
+          </template>
+          <div x-show="!(progress.logs_tail?.length)" class="text-slate-500">Waiting for logs…</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- STATE 3: RESULTS & HUMAN REVIEW QUEUE                               -->
+    <!-- =================================================================== -->
+    <section x-show="view === 'results'" x-cloak class="space-y-5">
+
+      <!-- Header + Rename/Delete + One-Click Combined Exports -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <template x-if="!renamingActiveJob">
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="text-lg font-semibold text-slate-900" x-text="activeJob?.job_label"></h2>
+                <span class="px-2 py-0.5 text-xs font-mono rounded bg-slate-100 text-slate-600"
+                      x-text="(activeJob?.config?.src_lang || '').toUpperCase() + ' ↔ ' + (activeJob?.config?.tgt_lang || '').toUpperCase()"></span>
+                <button type="button"
+                        @click="startRenameActiveJob()"
+                        class="px-2 py-0.5 text-xs font-medium rounded-md border border-slate-200 bg-white text-slate-600 hover:text-indigo-700 hover:border-indigo-200 hover:bg-indigo-50 transition">
+                  Rename
+                </button>
+                <template x-if="!confirmDeleteActiveJob">
+                  <button type="button"
+                          @click="confirmDeleteActiveJob = true"
+                          class="px-2 py-0.5 text-xs font-medium rounded-md border border-slate-200 bg-white text-slate-600 hover:text-rose-700 hover:border-rose-200 hover:bg-rose-50 transition">
+                    Delete
+                  </button>
+                </template>
+                <template x-if="confirmDeleteActiveJob">
+                  <div class="inline-flex items-center gap-1">
+                    <button type="button"
+                            @click="deleteActiveJob()"
+                            :disabled="busyJobId === activeJob?.job_id"
+                            class="px-2 py-0.5 text-xs font-semibold rounded-md bg-rose-600 text-white hover:bg-rose-700 disabled:opacity-40">
+                      Confirm Delete
+                    </button>
+                    <button type="button"
+                            @click="confirmDeleteActiveJob = false"
+                            class="px-2 py-0.5 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-600 hover:bg-slate-50">
+                      Cancel
+                    </button>
+                  </div>
+                </template>
+              </div>
+            </template>
+
+            <template x-if="renamingActiveJob">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <input type="text"
+                       id="rename-active-job-input"
+                       x-model="renameJobDraft"
+                       @keydown.enter.prevent="saveRenameActiveJob()"
+                       @keydown.escape.prevent="renamingActiveJob = false"
+                       class="px-2.5 py-1 text-sm font-medium rounded-lg border border-indigo-400 bg-white text-slate-900 w-60 sm:w-80 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                <button type="button"
+                        @click="saveRenameActiveJob()"
+                        :disabled="busyJobId === activeJob?.job_id"
+                        class="px-3 py-1 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40">
+                  Save
+                </button>
+                <button type="button"
+                        @click="renamingActiveJob = false"
+                        class="px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-50">
+                  Cancel
+                </button>
+              </div>
+            </template>
+          </div>
+          <p class="text-xs text-slate-500 mt-0.5">
+            Combined corpus across <span class="font-medium text-slate-700" x-text="summary?.chapters_processed || 1"></span> chapter(s).
+            Shortcuts: <kbd class="px-1 py-0.5 bg-slate-100 rounded border border-slate-200">J</kbd>/<kbd class="px-1 py-0.5 bg-slate-100 rounded border border-slate-200">K</kbd> navigate,
+            <kbd class="px-1 py-0.5 bg-slate-100 rounded border border-slate-200">A</kbd> accept,
+            <kbd class="px-1 py-0.5 bg-slate-100 rounded border border-slate-200">R</kbd> reject,
+            <kbd class="px-1 py-0.5 bg-slate-100 rounded border border-slate-200">E</kbd> edit.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <label class="inline-flex items-center gap-1.5 text-xs text-slate-600 mr-2 cursor-pointer">
+            <input type="checkbox" x-model="exportIncludeReview" class="rounded border-slate-300 text-indigo-600" />
+            Include Review
+          </label>
+          <a :href="exportUrl('tmx')" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition">
+            Download .TMX
+          </a>
+          <a :href="exportUrl('parquet')" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 transition">
+            .Parquet
+          </a>
+          <a :href="exportUrl('jsonl')" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition">
+            .JSONL
+          </a>
+          <a :href="exportUrl('tsv')" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition">
+            .TSV
+          </a>
+        </div>
+      </div>
+
+      <!-- KPI Summary Strip -->
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        <div class="bg-white rounded-xl border border-slate-200 p-4">
+          <div class="text-xs text-slate-500">Chapters</div>
+          <div class="text-2xl font-bold text-slate-900 mt-0.5" x-text="summary?.chapters_processed ?? 0"></div>
+        </div>
+        <div class="bg-white rounded-xl border border-emerald-200 p-4">
+          <div class="text-xs text-emerald-700 font-medium">Auto-Accepted</div>
+          <div class="text-2xl font-bold text-emerald-700 mt-0.5" x-text="summary?.accepted ?? 0"></div>
+        </div>
+        <div class="bg-white rounded-xl border border-amber-200 p-4">
+          <div class="text-xs text-amber-700 font-medium">Needs Review</div>
+          <div class="text-2xl font-bold text-amber-700 mt-0.5" x-text="summary?.review ?? 0"></div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4">
+          <div class="text-xs text-slate-500">Dropped</div>
+          <div class="text-2xl font-bold text-slate-600 mt-0.5" x-text="summary?.dropped ?? 0"></div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 col-span-2 sm:col-span-1">
+          <div class="text-xs text-slate-500">Avg Similarity</div>
+          <div class="text-2xl font-bold text-indigo-600 mt-0.5" x-text="((summary?.avg_similarity ?? 0) * 100).toFixed(1) + '%'"></div>
+        </div>
+      </div>
+
+      <!-- Tabs + Chapter & Search Filters -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="border-b border-slate-200 px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <template x-for="tab in resultTabs" :key="tab.id">
+              <button @click="switchTab(tab.id)"
+                      class="px-3 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5"
+                      :class="activeTab === tab.id ? 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200' : 'text-slate-600 hover:bg-slate-100'">
+                <span x-text="tab.label"></span>
+                <span x-show="tabCount(tab.id) !== null"
+                      class="px-1.5 py-0.2 rounded-full text-[11px] bg-white/80 text-slate-700 border border-slate-200"
+                      x-text="tabCount(tab.id)"></span>
+              </button>
+            </template>
+          </div>
+
+          <!-- Filters (hidden on Chapter Map tab) -->
+          <div x-show="activeTab !== 'chapters'" class="flex flex-wrap items-center gap-2">
+            <select x-show="(activeJob?.chapter_pairs?.length || 0) > 1"
+                    x-model="filterChapter" @change="fetchPairs()"
+                    class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">
+              <option value="">All Chapters</option>
+              <template x-for="ch in (activeJob?.chapter_pairs || [])" :key="ch.chapter_index">
+                <option :value="String(ch.chapter_index)" x-text="'#' + (ch.chapter_index + 1) + ' — ' + ch.chapter_label"></option>
+              </template>
+            </select>
+            <input type="search" x-model="searchQuery" @input.debounce.300ms="fetchPairs()"
+                   placeholder="Search text…"
+                   class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white w-44 sm:w-56 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+
+        <!-- Chapter Map Tab -->
+        <div x-show="activeTab === 'chapters'" class="p-4">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="text-slate-500 border-b border-slate-200">
+                <tr>
+                  <th class="py-2 px-3">#</th>
+                  <th class="py-2 px-3">Label</th>
+                  <th class="py-2 px-3">Source File</th>
+                  <th class="py-2 px-3">Target File</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <template x-for="ch in (activeJob?.chapter_pairs || [])" :key="ch.chapter_index">
+                  <tr class="hover:bg-slate-50">
+                    <td class="py-2 px-3 font-mono text-slate-500" x-text="ch.chapter_index + 1"></td>
+                    <td class="py-2 px-3 font-medium text-slate-800" x-text="ch.chapter_label"></td>
+                    <td class="py-2 px-3 text-slate-700" dir="auto" x-text="ch.src_filename"></td>
+                    <td class="py-2 px-3 text-slate-700" dir="auto" x-text="ch.tgt_filename"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Pairs Inspection Table -->
+        <div x-show="activeTab !== 'chapters'">
+          <div x-show="pairsLoading" class="p-8 text-center text-sm text-slate-500">Loading pairs…</div>
+
+          <div x-show="!pairsLoading && pairs.length === 0" class="p-10 text-center space-y-1">
+            <div class="text-sm font-medium text-slate-700">No pairs in this view.</div>
+            <div class="text-xs text-slate-500" x-show="activeTab === 'review'">All review items have been triaged. You are ready to export.</div>
+          </div>
+
+          <div x-show="!pairsLoading && pairs.length > 0" class="divide-y divide-slate-200">
+            <template x-for="(pair, idx) in pairs" :key="pair.id">
+              <div @click="selectedIdx = idx"
+                   :id="'pair-row-' + idx"
+                   class="p-4 transition"
+                   :class="selectedIdx === idx ? 'bg-indigo-50/40 ring-1 ring-inset ring-indigo-200' : 'hover:bg-slate-50/80'">
+
+                <!-- Row Metadata & Action Bar -->
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                  <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span class="font-mono text-slate-400" x-text="pair.id"></span>
+                    <span x-show="pair.chapter_label" class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-medium" x-text="pair.chapter_label"></span>
+                    <span class="px-1.5 py-0.5 rounded font-mono font-semibold"
+                          :class="simBadgeClass(pair.similarity)"
+                          x-text="pair.similarity.toFixed(2)"></span>
+                    <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono" x-text="pair.alignment_type"></span>
+                    <span class="text-slate-400" x-text="'ratio ' + pair.length_ratio.toFixed(2)"></span>
+                    <span x-show="pair.edited" class="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 font-medium">edited</span>
+                  </div>
+
+                  <!-- Action Buttons -->
+                  <div class="flex items-center gap-1.5">
+                    <template x-if="editingId !== pair.id">
+                      <div class="flex items-center gap-1.5">
+                        <button @click.stop="setPairStatus(pair, 'accepted', idx)" title="Accept (A)"
+                                class="px-2.5 py-1 text-xs font-medium rounded-lg border transition"
+                                :class="pair.status === 'accepted' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'">
+                          &#10003; Accept
+                        </button>
+                        <button @click.stop="setPairStatus(pair, 'dropped', idx)" title="Reject (R)"
+                                class="px-2.5 py-1 text-xs font-medium rounded-lg border transition"
+                                :class="pair.status === 'dropped' ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50'">
+                          &#10005; Reject
+                        </button>
+                        <button @click.stop="startEdit(pair)" title="Edit text (E)"
+                                class="px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 transition">
+                          Edit
+                        </button>
+                        <button @click.stop="mergeWithNext(pair, idx)" title="Merge with next pair in chapter"
+                                :disabled="busyPairId === pair.id"
+                                class="px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 transition">
+                          Merge Next
+                        </button>
+                      </div>
+                    </template>
+
+                    <template x-if="editingId === pair.id">
+                      <div class="flex items-center gap-1.5">
+                        <button @click.stop="saveEdit(pair, idx)" :disabled="busyPairId === pair.id"
+                                class="px-3 py-1 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40">
+                          Save &amp; Rescore
+                        </button>
+                        <button @click.stop="cancelEdit()"
+                                class="px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50">
+                          Cancel
+                        </button>
+                      </div>
+                    </template>
+                  </div>
+                </div>
+
+                <!-- Side-by-Side Bidi Text Cells -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div class="rounded-lg border border-slate-200 bg-white p-3">
+                    <template x-if="editingId !== pair.id">
+                      <p dir="auto" class="bidi-text text-sm leading-relaxed text-slate-800 whitespace-pre-wrap"
+                         x-text="pair.src_text || '— (empty source) —'"></p>
+                    </template>
+                    <template x-if="editingId === pair.id">
+                      <textarea dir="auto" rows="3" x-model="editSrc" @click.stop
+                                class="bidi-text w-full text-sm leading-relaxed rounded-md border border-indigo-300 p-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+                    </template>
+                  </div>
+
+                  <div class="rounded-lg border border-slate-200 bg-white p-3">
+                    <template x-if="editingId !== pair.id">
+                      <p dir="auto" class="bidi-text text-sm leading-relaxed text-slate-800 whitespace-pre-wrap"
+                         x-text="pair.tgt_text || '— (empty target) —'"></p>
+                    </template>
+                    <template x-if="editingId === pair.id">
+                      <textarea dir="auto" rows="3" x-model="editTgt" @click.stop
+                                class="bidi-text w-full text-sm leading-relaxed rounded-md border border-indigo-300 p-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+                    </template>
+                  </div>
+                </div>
+
+              </div>
+            </template>
+          </div>
+
+          <!-- Pagination Footer -->
+          <div x-show="pairsTotal > pairs.length" class="px-4 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between text-xs text-slate-600">
+            <span>Showing <span class="font-semibold" x-text="pairs.length"></span> of <span class="font-semibold" x-text="pairsTotal"></span> pairs</span>
+            <button @click="loadMorePairs()" class="px-3 py-1 rounded-lg bg-white border border-slate-300 font-medium hover:bg-slate-100">
+              Load More
+            </button>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+</body>
+</html>

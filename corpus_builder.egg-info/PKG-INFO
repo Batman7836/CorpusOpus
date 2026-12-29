@@ -1,0 +1,23 @@
+Metadata-Version: 2.4
+Name: corpus-builder
+Version: 2.0.0
+Summary: Local, deterministic parallel corpus aligner using specialized NLP models
+Requires-Python: >=3.10
+Requires-Dist: fastapi>=0.115.0
+Requires-Dist: uvicorn[standard]>=0.30.0
+Requires-Dist: pydantic>=2.7.0
+Requires-Dist: pydantic-settings>=2.2.0
+Requires-Dist: python-multipart>=0.0.9
+Requires-Dist: python-docx>=1.1.0
+Requires-Dist: lxml>=5.2.0
+Requires-Dist: wtpsplit>=2.1.0
+Requires-Dist: onnxruntime>=1.18.0
+Requires-Dist: sentence-transformers>=3.0.0
+Requires-Dist: numpy>=1.26.0
+Requires-Dist: pandas>=2.2.0
+Requires-Dist: pyarrow>=16.0.0
+Provides-Extra: gpu
+Requires-Dist: onnxruntime-gpu>=1.18.0; extra == "gpu"
+Provides-Extra: dev
+Requires-Dist: pytest>=8.0.0; extra == "dev"
+Requires-Dist: httpx>=0.27.0; extra == "dev"

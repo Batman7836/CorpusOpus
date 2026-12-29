@@ -1,0 +1,3726 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FolioSplit Studio V2 — Book-to-Chapter PDF Splitter &amp; Footnote Stripper</title>
+  <!-- Google Fonts: Inter, Newsreader & Vazirmatn (Persian RTL) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,400&family=Vazirmatn:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'Vazirmatn', 'system-ui', 'sans-serif'],
+            serif: ['Newsreader', 'Vazirmatn', 'Georgia', 'serif'],
+            persian: ['Vazirmatn', 'Tahoma', 'sans-serif'],
+          },
+          colors: {
+            alabaster: '#FAF9F7',
+            ink: '#1C1917',
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- PDF.js 3.11.174 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- pdf-lib 1.17.1 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+  <!-- JSZip 3.10.1 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    .redaction-hatch {
+      background-image: repeating-linear-gradient(
+        -45deg,
+        rgba(220, 38, 38, 0.16),
+        rgba(220, 38, 38, 0.16) 8px,
+        rgba(220, 38, 38, 0.05) 8px,
+        rgba(220, 38, 38, 0.05) 16px
+      );
+    }
+    .chapter-clip-hatch {
+      background-image: repeating-linear-gradient(
+        -45deg,
+        rgba(217, 119, 6, 0.18),
+        rgba(217, 119, 6, 0.18) 8px,
+        rgba(217, 119, 6, 0.06) 8px,
+        rgba(217, 119, 6, 0.06) 16px
+      );
+    }
+    .cutline-handle {
+      touch-action: none;
+      cursor: ns-resize;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #D6D3D1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #A8A29E;
+    }
+  </style>
+</head>
+<body class="bg-alabaster text-ink font-sans antialiased min-h-screen flex flex-col selection:bg-indigo-100 selection:text-indigo-900">
+
+  <!-- Top Navigation Header -->
+  <header class="bg-white border-b border-stone-200 sticky top-0 z-30">
+    <div class="max-w-[1680px] mx-auto px-4 sm:px-6 py-2.5 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm">
+          <i data-lucide="book-open-check" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="font-serif text-xl font-semibold tracking-tight text-stone-900 leading-none">FolioSplit</h1>
+            <span class="hidden sm:inline-block text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">Studio V2</span>
+          </div>
+          <p class="text-xs text-stone-500 hidden sm:block">Book-to-Chapter PDF Splitter &amp; Precision Footnote Stripper</p>
+        </div>
+      </div>
+
+      <!-- Loaded Book Metadata Bar -->
+      <div id="headerMeta" class="hidden items-center gap-2 flex-wrap justify-end">
+        <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-50 border border-stone-200 text-xs text-stone-700 max-w-[200px] sm:max-w-xs truncate">
+          <i data-lucide="file-text" class="w-3.5 h-3.5 text-indigo-600 shrink-0"></i>
+          <span id="metaFilename" class="font-medium truncate">book.pdf</span>
+        </div>
+        <span id="metaPages" class="hidden md:inline-flex items-center px-2.5 py-1 rounded-lg bg-stone-100 text-stone-700 text-xs font-medium">0 pages</span>
+        <span id="metaFont" class="hidden lg:inline-flex items-center px-2.5 py-1 rounded-lg bg-stone-100 text-stone-700 text-xs font-medium">Body: 0pt</span>
+        <span id="metaLang" class="hidden sm:inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold">EN · LTR</span>
+        <span id="metaChapters" class="inline-flex items-center px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-100 text-xs font-semibold">0 chapters</span>
+        <button id="btnResetBook" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-stone-50 text-stone-700 border border-stone-300 text-xs font-medium transition-colors shadow-sm">
+          <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+          <span>New Book</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Area -->
+  <main class="flex-1 flex flex-col max-w-[1680px] w-full mx-auto px-4 sm:px-6 py-5">
+
+    <!-- 1. UPLOAD HERO VIEW -->
+    <section id="uploadView" class="flex-1 flex flex-col items-center justify-center py-8 sm:py-14">
+      <div class="max-w-2xl w-full text-center mb-8">
+        <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange-50 text-orange-800 border border-orange-200 text-xs font-medium mb-4">
+          <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+          <span>100% Client-Side — Your books never leave your browser</span>
+        </div>
+        <h2 class="font-serif text-3xl sm:text-4xl font-semibold text-stone-900 tracking-tight mb-3">
+          Turn whole books into clean, footnote-free chapters.
+        </h2>
+        <p class="text-stone-600 text-sm sm:text-base leading-relaxed">
+          Supports both <strong class="font-semibold text-stone-800">English (LTR)</strong> and <strong class="font-semibold text-stone-800">Persian / فارسی (RTL)</strong> volumes. Includes Pass-2 automatic missing-chapter recovery, mid-book manual splitting &amp; insertion, mixed-page footnote masking, and poem/blockquote protection.
+        </p>
+      </div>
+
+      <!-- Dropzone Card -->
+      <div id="dropZone" class="max-w-2xl w-full bg-white rounded-2xl border-2 border-dashed border-stone-300 hover:border-indigo-400 transition-all p-8 sm:p-12 text-center shadow-sm cursor-pointer group">
+        <input id="fileInput" type="file" accept="application/pdf" class="hidden" />
+        <div class="w-14 h-14 mx-auto mb-4 rounded-2xl bg-indigo-50 text-indigo-600 group-hover:bg-indigo-100 group-hover:scale-105 transition-all flex items-center justify-center">
+          <i data-lucide="upload-cloud" class="w-7 h-7"></i>
+        </div>
+        <h3 class="text-lg font-semibold text-stone-900 mb-1">Drop your book PDF here</h3>
+        <p class="text-sm text-stone-500 mb-6">Supports large 500–1,000+ page English &amp; Persian volumes with smooth async scanning</p>
+        <div class="flex flex-col sm:flex-row items-center justify-center gap-3 flex-wrap">
+          <button id="btnBrowse" type="button" class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium shadow-sm transition-colors">
+            <i data-lucide="folder-open" class="w-4 h-4"></i>
+            <span>Browse PDF File</span>
+          </button>
+          <button id="btnDemoBook" type="button" class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 text-sm font-medium transition-colors">
+            <i data-lucide="sparkles" class="w-4 h-4 text-orange-600"></i>
+            <span>English Demo</span>
+          </button>
+          <button id="btnDemoBookFa" type="button" class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 text-sm font-medium transition-colors font-persian">
+            <i data-lucide="languages" class="w-4 h-4 text-emerald-600"></i>
+            <span>Persian Demo (فارسی)</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Feature Highlights -->
+      <div class="max-w-3xl w-full grid grid-cols-1 sm:grid-cols-3 gap-4 mt-8">
+        <div class="bg-white/80 rounded-xl p-4 border border-stone-200/80">
+          <div class="flex items-center gap-2 text-stone-900 font-semibold text-sm mb-1">
+            <i data-lucide="radar" class="w-4 h-4 text-indigo-600"></i>
+            <span>Pass-2 Gap Recovery</span>
+          </div>
+          <p class="text-xs text-stone-600 leading-relaxed">Automatically detects numbering gaps and re-scans those pages with relaxed glyph-split Persian/English matchers.</p>
+        </div>
+        <div class="bg-white/80 rounded-xl p-4 border border-stone-200/80">
+          <div class="flex items-center gap-2 text-stone-900 font-semibold text-sm mb-1">
+            <i data-lucide="scissors" class="w-4 h-4 text-amber-600"></i>
+            <span>Mid-Book Split &amp; Insert</span>
+          </div>
+          <p class="text-xs text-stone-600 leading-relaxed">Split any chapter in place (full-page or shared mid-page with draggable amber line) or insert chapters anywhere.</p>
+        </div>
+        <div class="bg-white/80 rounded-xl p-4 border border-stone-200/80">
+          <div class="flex items-center gap-2 text-stone-900 font-semibold text-sm mb-1">
+            <i data-lucide="shield-alert" class="w-4 h-4 text-emerald-600"></i>
+            <span>Poem &amp; Mixed-Page Safe</span>
+          </div>
+          <p class="text-xs text-stone-600 leading-relaxed">Preserves top prose and indented poems while masking bottom footnotes &amp; dropping pure footnote-only pages.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. SCANNING PROGRESS VIEW -->
+    <section id="scanningView" class="hidden flex-1 flex-col items-center justify-center py-16">
+      <div class="max-w-md w-full bg-white rounded-2xl border border-stone-200 p-8 shadow-sm text-center">
+        <div class="w-12 h-12 mx-auto mb-4 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center animate-pulse">
+          <i data-lucide="scan-text" class="w-6 h-6"></i>
+        </div>
+        <h3 id="scanTitle" class="text-lg font-semibold text-stone-900 mb-1">Analyzing Book Structure…</h3>
+        <p id="scanSubtitle" class="text-sm text-stone-500 mb-5">Reading page 0 of 0</p>
+        <div class="w-full h-2.5 bg-stone-100 rounded-full overflow-hidden mb-5">
+          <div id="scanProgressBar" class="h-full bg-indigo-600 rounded-full transition-all duration-150" style="width: 0%"></div>
+        </div>
+        <button id="btnCancelScan" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-medium transition-colors">
+          <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          <span>Cancel</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 3. THREE-COLUMN STUDIO WORKSPACE -->
+    <section id="workspaceView" class="hidden flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+      <!-- LEFT SIDEBAR: Chapters & Quick Stats -->
+      <aside class="lg:col-span-3 flex flex-col gap-3.5">
+        <!-- Compact Stats -->
+        <div class="grid grid-cols-3 gap-2">
+          <div class="bg-white rounded-xl border border-stone-200 p-2.5 shadow-sm text-center">
+            <p class="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Chapters</p>
+            <p id="statChapters" class="text-xl font-serif font-semibold text-stone-900">0</p>
+          </div>
+          <div class="bg-white rounded-xl border border-stone-200 p-2.5 shadow-sm text-center">
+            <p class="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Kept</p>
+            <p id="statCleanPages" class="text-xl font-serif font-semibold text-emerald-700">0</p>
+          </div>
+          <div class="bg-white rounded-xl border border-stone-200 p-2.5 shadow-sm text-center">
+            <p class="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Stripped</p>
+            <p id="statStrippedPages" class="text-xl font-serif font-semibold text-orange-700">0</p>
+          </div>
+        </div>
+
+        <!-- Chapters List Card -->
+        <div class="bg-white rounded-2xl border border-stone-200 shadow-sm flex-1 flex flex-col overflow-hidden">
+          <div class="px-3 py-2.5 border-b border-stone-200 flex items-center justify-between gap-1.5 bg-stone-50/70 flex-wrap">
+            <div class="flex items-center gap-1">
+              <h2 class="text-xs font-semibold text-stone-900 uppercase tracking-wider">Chapters</h2>
+              <button id="btnSelectAll" type="button" class="text-[11px] text-indigo-600 hover:text-indigo-800 font-medium px-1 py-0.5 rounded hover:bg-indigo-50">All</button>
+              <span class="text-stone-300 text-xs">/</span>
+              <button id="btnSelectNone" type="button" class="text-[11px] text-stone-500 hover:text-stone-900 font-medium px-1 py-0.5 rounded hover:bg-stone-100">None</button>
+            </div>
+            <div class="flex items-center gap-1">
+              <button id="btnRenumber" type="button" title="Renumber all chapters sequentially 1..N" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-stone-50 text-stone-600 border border-stone-200 text-[11px] font-medium transition-colors">
+                <i data-lucide="list-ordered" class="w-3 h-3"></i>
+                <span>1..N</span>
+              </button>
+              <button id="btnInsertChapter" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-semibold transition-colors">
+                <i data-lucide="plus" class="w-3 h-3"></i>
+                <span>Insert</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="chapterList" class="overflow-y-auto max-h-[680px] p-2 space-y-1.5">
+            <!-- Chapter cards & gap alerts injected by JS -->
+          </div>
+        </div>
+      </aside>
+
+      <!-- CENTER COLUMN: Live Inspector, Split Here, Jump to Page & Draggable Cut-Lines -->
+      <section class="lg:col-span-6 flex flex-col">
+        <div class="bg-white rounded-2xl border border-stone-200 shadow-sm flex-1 flex flex-col overflow-hidden">
+          <!-- Inspector Top Bar -->
+          <div class="px-4 py-2.5 border-b border-stone-200 bg-stone-50/70 flex items-center justify-between gap-2 flex-wrap">
+            <div class="min-w-0 flex-1">
+              <h2 id="inspectorTitle" class="text-sm font-semibold text-stone-900 truncate">Select a chapter</h2>
+              <p id="inspectorSub" class="text-[11px] text-stone-500 truncate">Click any chapter to inspect pages</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <!-- Zoom Controls -->
+              <div class="hidden sm:inline-flex items-center rounded-lg border border-stone-200 bg-white p-0.5">
+                <button id="btnZoomOut" type="button" title="Zoom Out" class="p-1 rounded hover:bg-stone-100 text-stone-600"><i data-lucide="minus" class="w-3.5 h-3.5"></i></button>
+                <span id="lblZoom" class="px-1.5 text-[11px] font-mono text-stone-700">100%</span>
+                <button id="btnZoomIn" type="button" title="Zoom In" class="p-1 rounded hover:bg-stone-100 text-stone-600"><i data-lucide="plus" class="w-3.5 h-3.5"></i></button>
+              </div>
+              <!-- Visual / Clean Text Tabs -->
+              <div class="inline-flex rounded-lg bg-stone-200/70 p-0.5">
+                <button id="tabVisual" type="button" class="px-2.5 py-1 rounded-md text-xs font-medium bg-white text-stone-900 shadow-sm transition-all">Visual</button>
+                <button id="tabText" type="button" class="px-2.5 py-1 rounded-md text-xs font-medium text-stone-600 hover:text-stone-900 transition-all">Clean Text</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Page Navigator + Jump to PDF Page + Split Here Bar -->
+          <div class="px-3.5 py-2 border-b border-stone-200 flex items-center justify-between gap-2 bg-white flex-wrap">
+            <div class="flex items-center gap-1">
+              <button id="btnPageFirst" type="button" title="First Page of Chapter" class="p-1.5 rounded-lg hover:bg-stone-100 text-stone-600 disabled:opacity-30"><i data-lucide="chevrons-left" class="w-4 h-4"></i></button>
+              <button id="btnPagePrev" type="button" title="Previous Page" class="p-1.5 rounded-lg hover:bg-stone-100 text-stone-600 disabled:opacity-30"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
+            </div>
+
+            <select id="selectInspectorPage" class="flex-1 min-w-[140px] px-2.5 py-1 rounded-lg border border-stone-300 text-xs bg-white text-stone-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/30">
+              <option>No pages</option>
+            </select>
+
+            <div class="flex items-center gap-1">
+              <button id="btnPageNext" type="button" title="Next Page" class="p-1.5 rounded-lg hover:bg-stone-100 text-stone-600 disabled:opacity-30"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+              <button id="btnPageLast" type="button" title="Last Page of Chapter" class="p-1.5 rounded-lg hover:bg-stone-100 text-stone-600 disabled:opacity-30"><i data-lucide="chevrons-right" class="w-4 h-4"></i></button>
+            </div>
+
+            <!-- Jump to any PDF page -->
+            <div class="inline-flex items-center gap-1 pl-1 border-l border-stone-200">
+              <span class="text-[11px] text-stone-500 hidden xl:inline">PDF p.</span>
+              <input id="inputJumpPage" type="number" min="1" placeholder="p." title="Jump to any PDF page number" class="w-14 px-2 py-1 rounded-lg border border-stone-300 text-xs font-mono text-center focus:outline-none focus:ring-2 focus:ring-indigo-500/30" />
+              <button id="btnJumpPageGo" type="button" class="px-2 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 text-[11px] font-medium transition-colors">Go</button>
+            </div>
+
+            <!-- Split Here & Next Footnote -->
+            <div class="flex items-center gap-1.5">
+              <button id="btnSplitHere" type="button" title="Split the current chapter starting at this page" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold shadow-xs transition-colors">
+                <i data-lucide="scissors" class="w-3 h-3"></i>
+                <span>Split Here</span>
+              </button>
+              <button id="btnJumpNextFlagged" type="button" title="Jump to next masked, dropped, or poem-protected page" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-medium transition-colors">
+                <i data-lucide="skip-forward" class="w-3 h-3"></i>
+                <span class="hidden sm:inline">Next FN</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Per-Page Override Control Bar -->
+          <div id="overrideBar" class="px-4 py-2 border-b border-stone-200 bg-stone-50/50 flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span id="pageStatusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Clean Page</span>
+              <span id="unassignedBanner" class="hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-stone-200 text-stone-800">Outside Chapters (Front/Back Matter)</span>
+              <button id="btnResetOverride" type="button" class="hidden text-[11px] font-medium text-indigo-600 hover:text-indigo-800 underline">Reset Override</button>
+            </div>
+            <div id="overrideBtnGroup" class="inline-flex items-center gap-1 bg-white p-0.5 rounded-lg border border-stone-200">
+              <button id="btnModeAuto" type="button" class="px-2 py-1 rounded-md text-[11px] font-medium text-stone-700 hover:bg-stone-100 transition-colors">Auto</button>
+              <button id="btnModeKeep" type="button" class="px-2 py-1 rounded-md text-[11px] font-medium text-stone-700 hover:bg-stone-100 transition-colors">Keep All</button>
+              <button id="btnModePartial" type="button" class="px-2 py-1 rounded-md text-[11px] font-medium text-stone-700 hover:bg-stone-100 transition-colors">Partial Mask</button>
+              <button id="btnModeDrop" type="button" class="px-2 py-1 rounded-md text-[11px] font-medium text-stone-700 hover:bg-stone-100 transition-colors">Drop Page</button>
+            </div>
+          </div>
+
+          <!-- Visual Preview Container -->
+          <div id="visualPreviewPane" class="flex-1 bg-stone-100/90 p-4 overflow-auto flex items-start justify-center min-h-[500px] max-h-[720px]">
+            <div id="canvasWrapper" class="relative bg-white shadow-md border border-stone-200 hidden select-none">
+              <canvas id="previewCanvas" class="block"></canvas>
+
+              <!-- Top Amber Clip Mask (Previous chapter / preface masked on shared start page) -->
+              <div id="topClipOverlay" class="hidden absolute left-0 right-0 top-0 chapter-clip-hatch pointer-events-none flex items-center justify-center z-10">
+                <span class="px-2.5 py-1 rounded-md bg-amber-600/90 text-white text-[10px] font-bold uppercase tracking-wider shadow-sm">PREVIOUS CHAPTER MASKED</span>
+              </div>
+
+              <!-- Draggable Amber Top Clip Handle -->
+              <div id="topClipHandle" class="hidden cutline-handle absolute left-0 right-0 z-20 -translate-y-1/2 flex items-center justify-center group" style="height: 24px;">
+                <div class="w-full h-[2.5px] bg-amber-600 shadow-sm group-hover:bg-amber-700"></div>
+                <div class="absolute px-2.5 py-0.5 rounded-full bg-amber-600 group-hover:bg-amber-700 text-white text-[10px] font-semibold tracking-wide shadow flex items-center gap-1 whitespace-nowrap">
+                  <i data-lucide="grip-horizontal" class="w-3 h-3"></i>
+                  <span>Drag chapter start split</span>
+                </div>
+              </div>
+
+              <!-- Bottom Amber Clip Mask (Next chapter masked on shared end page) -->
+              <div id="bottomClipOverlay" class="hidden absolute left-0 right-0 bottom-0 chapter-clip-hatch pointer-events-none flex items-center justify-center z-10">
+                <span class="px-2.5 py-1 rounded-md bg-amber-600/90 text-white text-[10px] font-bold uppercase tracking-wider shadow-sm">NEXT CHAPTER STARTS BELOW</span>
+              </div>
+
+              <!-- Draggable Amber Bottom Clip Handle -->
+              <div id="bottomClipHandle" class="hidden cutline-handle absolute left-0 right-0 z-20 -translate-y-1/2 flex items-center justify-center group" style="height: 24px;">
+                <div class="w-full h-[2.5px] bg-amber-600 shadow-sm group-hover:bg-amber-700"></div>
+                <div class="absolute px-2.5 py-0.5 rounded-full bg-amber-600 group-hover:bg-amber-700 text-white text-[10px] font-semibold tracking-wide shadow flex items-center gap-1 whitespace-nowrap">
+                  <i data-lucide="grip-horizontal" class="w-3 h-3"></i>
+                  <span>Drag chapter end split</span>
+                </div>
+              </div>
+
+              <!-- Partial Redaction Mask Overlay (Footnotes below red cut-line) -->
+              <div id="redactionOverlay" class="hidden absolute left-0 right-0 bottom-0 redaction-hatch pointer-events-none flex items-center justify-center z-10">
+                <span class="px-2.5 py-1 rounded-md bg-red-600/90 text-white text-[10px] font-bold uppercase tracking-wider shadow-sm">FOOTNOTES MASKED</span>
+              </div>
+
+              <!-- Interactive Draggable Red Footnote Cut-Line Handle -->
+              <div id="cutlineHandle" class="hidden cutline-handle absolute left-0 right-0 z-30 -translate-y-1/2 flex items-center justify-center group" style="height: 24px;">
+                <div class="w-full h-[2.5px] bg-red-600 shadow-sm group-hover:bg-red-700"></div>
+                <div class="absolute px-2.5 py-0.5 rounded-full bg-red-600 group-hover:bg-red-700 text-white text-[10px] font-semibold tracking-wide shadow flex items-center gap-1 whitespace-nowrap">
+                  <i data-lucide="grip-horizontal" class="w-3 h-3"></i>
+                  <span>Drag to adjust footnote cutoff</span>
+                </div>
+              </div>
+
+              <!-- Full Page Dropped Overlay -->
+              <div id="droppedOverlay" class="hidden absolute inset-0 redaction-hatch border-2 border-red-500 pointer-events-none flex flex-col items-center justify-center p-4 text-center z-20">
+                <span class="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-bold uppercase tracking-wider shadow">ENTIRE PAGE DROPPED: FOOTNOTES ONLY</span>
+                <span class="mt-2 px-2.5 py-1 rounded bg-white/95 text-stone-700 text-[11px] font-medium shadow-sm">No body text detected. Use "Partial Mask" or "Keep All" above to override.</span>
+              </div>
+            </div>
+
+            <div id="visualEmptyState" class="text-center py-20 text-stone-400">
+              <i data-lucide="file-search" class="w-10 h-10 mx-auto mb-2 opacity-50"></i>
+              <p class="text-xs">Select a chapter to preview its pages</p>
+            </div>
+          </div>
+
+          <!-- Clean Text Preview Container -->
+          <div id="textPreviewPane" class="hidden flex-1 flex-col bg-white overflow-hidden min-h-[500px] max-h-[720px]">
+            <div class="px-4 py-2 border-b border-stone-100 flex items-center justify-between bg-stone-50/40">
+              <span class="text-[11px] font-medium text-stone-500">Extracted body text (strictly within chapter bounds &amp; above footnote cutoff)</span>
+              <div class="inline-flex items-center gap-1 text-xs">
+                <button id="btnTextScopePage" type="button" class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-medium">This Page</button>
+                <button id="btnTextScopeChap" type="button" class="px-2 py-0.5 rounded text-stone-600 hover:bg-stone-100 font-medium">Full Chapter</button>
+              </div>
+            </div>
+            <pre id="cleanTextOutput" class="flex-1 p-5 text-xs sm:text-[13px] font-serif leading-relaxed text-stone-800 whitespace-pre-wrap overflow-y-auto"></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT SIDEBAR: Settings & Export Panel -->
+      <aside class="lg:col-span-3 flex flex-col gap-4">
+        <!-- Settings Card -->
+        <div class="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm">
+          <h2 class="text-xs font-semibold text-stone-900 uppercase tracking-wider flex items-center gap-1.5 mb-3.5">
+            <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-indigo-600"></i>
+            <span>Detection &amp; Stripping</span>
+          </h2>
+
+          <!-- Filename Template -->
+          <div class="mb-3.5">
+            <label for="inputFilenameTpl" class="block text-xs font-medium text-stone-700 mb-1">Filename Template</label>
+            <input id="inputFilenameTpl" type="text" value="Chapter {n}_EN" class="w-full px-3 py-1.5 rounded-xl border border-stone-300 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+            <p class="text-[11px] text-stone-500 mt-1">Preview: <span id="tplPreview" class="font-mono text-stone-700">Chapter 1_EN.pdf</span></p>
+          </div>
+
+          <!-- Book Language / Direction -->
+          <div class="mb-3.5">
+            <label for="selectBookLang" class="block text-xs font-medium text-stone-700 mb-1">Book Language &amp; Direction</label>
+            <select id="selectBookLang" class="w-full px-2.5 py-1.5 rounded-xl border border-stone-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500">
+              <option value="auto" selected>Auto-Detect (English LTR / Persian RTL)</option>
+              <option value="en">English / Latin (LTR)</option>
+              <option value="fa">Persian / فارسی (RTL)</option>
+            </select>
+          </div>
+
+          <!-- Chapter Pattern -->
+          <div class="mb-3.5">
+            <label for="selectPattern" class="block text-xs font-medium text-stone-700 mb-1">Chapter Header Pattern</label>
+            <select id="selectPattern" class="w-full px-2.5 py-1.5 rounded-xl border border-stone-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500">
+              <option value="auto" selected>Auto: English &amp; Persian (CHAPTER / فصل)</option>
+              <option value="persian_fasl">Persian Chapters (فصل اول، فصل ۱، فصل 1)</option>
+              <option value="persian_broad">Persian Broad (فصل / بخش / گفتار / باب)</option>
+              <option value="roman_arabic">English Roman &amp; Arabic (CHAPTER I, Chapter 1)</option>
+              <option value="roman_only">English Roman Only (CHAPTER I, CHAPTER IV)</option>
+              <option value="custom">Custom Regex</option>
+            </select>
+            <div id="customRegexWrap" class="hidden mt-1.5">
+              <input id="inputCustomRegex" type="text" value="^\s*(?:CHAPTER\s+([IVXLCDM]+|\d+)|فصل\s+([۰-۹٠-٩0-9]+|\S+))\b" class="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 text-[11px] font-mono" />
+            </div>
+          </div>
+
+          <!-- Font Calibration & Delta Slider -->
+          <div class="mb-3.5 p-3 rounded-xl bg-stone-50 border border-stone-200/80">
+            <div class="flex items-center justify-between text-[11px] mb-1">
+              <span class="font-medium text-stone-700">Calibrated Body Font:</span>
+              <span id="lblBodyFont" class="font-mono font-semibold text-stone-900">11.0pt</span>
+            </div>
+            <div class="flex items-center justify-between text-[11px] mb-1">
+              <label for="sliderDelta" class="font-medium text-stone-700">Footnote Font Delta:</label>
+              <span id="lblDelta" class="font-mono font-semibold text-indigo-700">-1.0pt</span>
+            </div>
+            <input id="sliderDelta" type="range" min="0.4" max="3.0" step="0.1" value="1.0" class="w-full accent-indigo-600 cursor-pointer" />
+            <p class="text-[10px] text-stone-500 mt-1">Lines &le; <span id="lblThresholdPt" class="font-mono text-stone-700">10.0pt</span> below last body line are evaluated as footnotes.</p>
+          </div>
+
+          <!-- Toggles -->
+          <div class="space-y-2.5 mb-4 text-xs">
+            <label class="flex items-start gap-2 cursor-pointer">
+              <input id="chkFrontMatter" type="checkbox" checked class="mt-0.5 rounded border-stone-300 text-indigo-600 focus:ring-indigo-500" />
+              <span class="text-stone-700"><strong class="font-medium text-stone-900">Strip Front Matter &amp; TOC</strong></span>
+            </label>
+            <label class="flex items-start gap-2 cursor-pointer">
+              <input id="chkDividers" type="checkbox" checked class="mt-0.5 rounded border-stone-300 text-indigo-600 focus:ring-indigo-500" />
+              <span class="text-stone-700"><strong class="font-medium text-stone-900">Trim Book Dividers &amp; Tables</strong></span>
+            </label>
+            <label class="flex items-start gap-2 cursor-pointer">
+              <input id="chkBackMatter" type="checkbox" checked class="mt-0.5 rounded border-stone-300 text-indigo-600 focus:ring-indigo-500" />
+              <span class="text-stone-700"><strong class="font-medium text-stone-900">Stop at Back-Matter Endnotes</strong></span>
+            </label>
+            <label class="flex items-start gap-2 cursor-pointer">
+              <input id="chkFootnotes" type="checkbox" checked class="mt-0.5 rounded border-stone-300 text-indigo-600 focus:ring-indigo-500" />
+              <span class="text-stone-700"><strong class="font-medium text-stone-900">Strip All Footnotes (Roman/Arabic/فارسی)</strong></span>
+            </label>
+            <label class="flex items-start gap-2 cursor-pointer">
+              <input id="chkDropFnPages" type="checkbox" checked class="mt-0.5 rounded border-stone-300 text-indigo-600 focus:ring-indigo-500" />
+              <span class="text-stone-700"><strong class="font-medium text-stone-900">Drop Pure Footnote-Only Pages</strong></span>
+            </label>
+            <label class="flex items-start gap-2 cursor-pointer" title="Ignore indented verses &amp; reduced-type quotes without footnote markers">
+              <input id="chkProtectPoems" type="checkbox" checked class="mt-0.5 rounded border-stone-300 text-indigo-600 focus:ring-indigo-500" />
+              <span class="text-stone-700">
+                <strong class="font-medium text-stone-900">Protect Poems &amp; Blockquotes</strong>
+                <span class="block text-[10px] text-stone-500 leading-tight mt-0.5">Ignore indented verses &amp; reduced-type quotes without footnote markers</span>
+              </span>
+            </label>
+            <label class="flex items-start gap-2 cursor-pointer">
+              <input id="chkInlineSuper" type="checkbox" checked class="mt-0.5 rounded border-stone-300 text-indigo-600 focus:ring-indigo-500" />
+              <span class="text-stone-700"><strong class="font-medium text-stone-900">Strip Inline Superscripts</strong> (Reflowed/TXT)</span>
+            </label>
+          </div>
+
+          <button id="btnReanalyze" type="button" class="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold transition-colors shadow-sm">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            <span>Re-Analyze Book</span>
+          </button>
+        </div>
+
+        <!-- Export Card -->
+        <div class="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm">
+          <h2 class="text-xs font-semibold text-stone-900 uppercase tracking-wider flex items-center gap-1.5 mb-3">
+            <i data-lucide="download" class="w-3.5 h-3.5 text-emerald-600"></i>
+            <span>Export Chapters</span>
+          </h2>
+
+          <div class="mb-3.5">
+            <label for="selectExportFormat" class="block text-xs font-medium text-stone-700 mb-1">Output Format</label>
+            <select id="selectExportFormat" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs bg-white font-medium text-stone-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500">
+              <option value="masked_pdf">Original Layout PDF (Masked)</option>
+              <option value="clean_pdf">Clean Reflowed PDF (Pure Text)</option>
+              <option value="txt">Plain Text (.txt)</option>
+            </select>
+          </div>
+
+          <div id="exportProgressWrap" class="hidden mb-3">
+            <div class="flex items-center justify-between text-[11px] text-stone-600 mb-1">
+              <span>Exporting…</span>
+              <span id="exportProgressText" class="font-mono font-semibold">0%</span>
+            </div>
+            <div class="w-full h-2 bg-stone-200 rounded-full overflow-hidden">
+              <div id="exportProgressBar" class="h-full bg-indigo-600 rounded-full transition-all duration-150" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <button id="btnExportCurrent" type="button" class="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 text-xs font-semibold transition-colors">
+              <i data-lucide="file-down" class="w-4 h-4 text-indigo-600"></i>
+              <span>Download Current Chapter</span>
+            </button>
+            <button id="btnExportZip" type="button" class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold shadow-sm transition-colors">
+              <i data-lucide="archive" class="w-4 h-4"></i>
+              <span id="btnExportZipLabel">Download All Chapters (.zip)</span>
+            </button>
+          </div>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <!-- MODAL 1: SPLIT CHAPTER HERE -->
+  <div id="splitModal" class="hidden fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-stone-200 shadow-xl max-w-md w-full overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-stone-200 bg-stone-50 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="scissors" class="w-4 h-4 text-indigo-600"></i>
+          <h3 id="splitModalTitle" class="text-sm font-semibold text-stone-900">Split Chapter at Page X</h3>
+        </div>
+        <button id="btnCloseSplitModal" type="button" class="p-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-200/60"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-5 space-y-3.5 text-xs">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="splitPageInput" class="block font-medium text-stone-700 mb-1">Start PDF Page</label>
+            <input id="splitPageInput" type="number" min="1" class="w-full px-3 py-1.5 rounded-xl border border-stone-300 font-mono" />
+          </div>
+          <div>
+            <label for="splitNumInput" class="block font-medium text-stone-700 mb-1">New Chapter #</label>
+            <input id="splitNumInput" type="number" min="1" class="w-full px-3 py-1.5 rounded-xl border border-stone-300 font-mono" />
+          </div>
+        </div>
+        <div>
+          <label for="splitTitleInput" class="block font-medium text-stone-700 mb-1">New Chapter Title</label>
+          <input id="splitTitleInput" type="text" class="w-full px-3 py-1.5 rounded-xl border border-stone-300" />
+        </div>
+        <div class="space-y-2 pt-1">
+          <p class="font-medium text-stone-700">Split Position on Page</p>
+          <label class="flex items-start gap-2.5 p-2.5 rounded-xl border border-stone-200 hover:bg-stone-50 cursor-pointer">
+            <input type="radio" name="splitMode" value="full" checked class="mt-0.5 text-indigo-600 focus:ring-indigo-500" />
+            <span>
+              <strong class="block text-stone-900">Start at top of this page (Full Page)</strong>
+              <span class="text-[11px] text-stone-500">Previous chapter ends on page − 1; new chapter starts cleanly at top of this page.</span>
+            </span>
+          </label>
+          <label class="flex items-start gap-2.5 p-2.5 rounded-xl border border-stone-200 hover:bg-stone-50 cursor-pointer">
+            <input type="radio" name="splitMode" value="mid" class="mt-0.5 text-indigo-600 focus:ring-indigo-500" />
+            <span>
+              <strong class="block text-stone-900">Start mid-page (Shared Page)</strong>
+              <span class="text-[11px] text-stone-500">Both chapters share this page with a draggable amber split line to mask the other half.</span>
+            </span>
+          </label>
+        </div>
+      </div>
+      <div class="px-5 py-3 border-t border-stone-200 bg-stone-50 flex items-center justify-end gap-2">
+        <button id="btnCancelSplit" type="button" class="px-3.5 py-1.5 rounded-xl bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 text-xs font-medium">Cancel</button>
+        <button id="btnConfirmSplit" type="button" class="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm">Split Chapter</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: INSERT CHAPTER ANYWHERE -->
+  <div id="insertModal" class="hidden fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-stone-200 shadow-xl max-w-md w-full overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-stone-200 bg-stone-50 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="plus-circle" class="w-4 h-4 text-indigo-600"></i>
+          <h3 class="text-sm font-semibold text-stone-900">Insert Chapter Anywhere</h3>
+        </div>
+        <button id="btnCloseInsertModal" type="button" class="p-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-200/60"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-5 space-y-3.5 text-xs">
+        <div class="grid grid-cols-3 gap-2.5">
+          <div>
+            <label for="insertNumInput" class="block font-medium text-stone-700 mb-1">Chapter #</label>
+            <input id="insertNumInput" type="number" min="1" class="w-full px-2.5 py-1.5 rounded-xl border border-stone-300 font-mono" />
+          </div>
+          <div>
+            <label for="insertStartInput" class="block font-medium text-stone-700 mb-1">Start PDF p.</label>
+            <input id="insertStartInput" type="number" min="1" class="w-full px-2.5 py-1.5 rounded-xl border border-stone-300 font-mono" />
+          </div>
+          <div>
+            <label for="insertEndInput" class="block font-medium text-stone-700 mb-1">End PDF p.</label>
+            <input id="insertEndInput" type="number" min="1" class="w-full px-2.5 py-1.5 rounded-xl border border-stone-300 font-mono" />
+          </div>
+        </div>
+        <div>
+          <label for="insertTitleInput" class="block font-medium text-stone-700 mb-1">Chapter Title</label>
+          <input id="insertTitleInput" type="text" placeholder="Enter chapter title…" class="w-full px-3 py-1.5 rounded-xl border border-stone-300" />
+        </div>
+        <label class="flex items-start gap-2 p-2.5 rounded-xl bg-indigo-50/60 border border-indigo-100 cursor-pointer">
+          <input id="insertAutoTrim" type="checkbox" checked class="mt-0.5 rounded border-stone-300 text-indigo-600 focus:ring-indigo-500" />
+          <span class="text-stone-700">
+            <strong class="block text-stone-900">Automatically trim/split overlapping chapter</strong>
+            <span class="text-[11px] text-stone-500">Cleanly adjusts any existing chapter that overlaps this page range so there is zero duplication.</span>
+          </span>
+        </label>
+      </div>
+      <div class="px-5 py-3 border-t border-stone-200 bg-stone-50 flex items-center justify-end gap-2">
+        <button id="btnCancelInsert" type="button" class="px-3.5 py-1.5 rounded-xl bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 text-xs font-medium">Cancel</button>
+        <button id="btnConfirmInsert" type="button" class="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm">Insert Chapter</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed top-20 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    // =========================================================================
+    // APPLICATION STATE
+    // =========================================================================
+    const state = {
+      filename: '',
+      pdfBytes: null,
+      pdfJsDoc: null,
+      numPages: 0,
+      pagesData: [],          // { pageNum (1-based), width, height, rules: [{yTop, x0, x1, width}], lines: [...] }
+      bodyFontSize: 11.0,
+      bodyLeftMargin: 56,
+      bodyRightMargin: 464,
+      bodyLineWidth: 408,
+      bookLang: 'en',         // 'en' | 'fa'
+      isRtl: false,
+      chapters: [],           // { id, number, roman, title, startPage, endPage, startClipY, endClipY, selected, recovered, autoMeta: Map, overrides: Map }
+      selectedChapterId: null,
+      inspectorPageNum: 1,
+      inspectorTab: 'visual', // 'visual' | 'text'
+      textScope: 'page',      // 'page' | 'chapter'
+      zoom: 1.0,
+      scanCancelled: false,
+      renderTask: null,
+      renderScale: 1.0,
+      nextChapterUid: 1,
+      userEditedTemplate: false,
+    };
+
+    // =========================================================================
+    // DOM REFERENCES
+    // =========================================================================
+    const els = {
+      headerMeta: document.getElementById('headerMeta'),
+      metaFilename: document.getElementById('metaFilename'),
+      metaPages: document.getElementById('metaPages'),
+      metaFont: document.getElementById('metaFont'),
+      metaLang: document.getElementById('metaLang'),
+      metaChapters: document.getElementById('metaChapters'),
+      btnResetBook: document.getElementById('btnResetBook'),
+
+      uploadView: document.getElementById('uploadView'),
+      scanningView: document.getElementById('scanningView'),
+      workspaceView: document.getElementById('workspaceView'),
+
+      dropZone: document.getElementById('dropZone'),
+      fileInput: document.getElementById('fileInput'),
+      btnBrowse: document.getElementById('btnBrowse'),
+      btnDemoBook: document.getElementById('btnDemoBook'),
+      btnDemoBookFa: document.getElementById('btnDemoBookFa'),
+
+      scanTitle: document.getElementById('scanTitle'),
+      scanSubtitle: document.getElementById('scanSubtitle'),
+      scanProgressBar: document.getElementById('scanProgressBar'),
+      btnCancelScan: document.getElementById('btnCancelScan'),
+
+      statChapters: document.getElementById('statChapters'),
+      statCleanPages: document.getElementById('statCleanPages'),
+      statStrippedPages: document.getElementById('statStrippedPages'),
+      btnSelectAll: document.getElementById('btnSelectAll'),
+      btnSelectNone: document.getElementById('btnSelectNone'),
+      btnRenumber: document.getElementById('btnRenumber'),
+      btnInsertChapter: document.getElementById('btnInsertChapter'),
+      chapterList: document.getElementById('chapterList'),
+
+      inspectorTitle: document.getElementById('inspectorTitle'),
+      inspectorSub: document.getElementById('inspectorSub'),
+      btnZoomOut: document.getElementById('btnZoomOut'),
+      lblZoom: document.getElementById('lblZoom'),
+      btnZoomIn: document.getElementById('btnZoomIn'),
+      tabVisual: document.getElementById('tabVisual'),
+      tabText: document.getElementById('tabText'),
+
+      btnPageFirst: document.getElementById('btnPageFirst'),
+      btnPagePrev: document.getElementById('btnPagePrev'),
+      selectInspectorPage: document.getElementById('selectInspectorPage'),
+      btnPageNext: document.getElementById('btnPageNext'),
+      btnPageLast: document.getElementById('btnPageLast'),
+      inputJumpPage: document.getElementById('inputJumpPage'),
+      btnJumpPageGo: document.getElementById('btnJumpPageGo'),
+      btnSplitHere: document.getElementById('btnSplitHere'),
+      btnJumpNextFlagged: document.getElementById('btnJumpNextFlagged'),
+
+      overrideBar: document.getElementById('overrideBar'),
+      pageStatusBadge: document.getElementById('pageStatusBadge'),
+      unassignedBanner: document.getElementById('unassignedBanner'),
+      btnResetOverride: document.getElementById('btnResetOverride'),
+      overrideBtnGroup: document.getElementById('overrideBtnGroup'),
+      btnModeAuto: document.getElementById('btnModeAuto'),
+      btnModeKeep: document.getElementById('btnModeKeep'),
+      btnModePartial: document.getElementById('btnModePartial'),
+      btnModeDrop: document.getElementById('btnModeDrop'),
+
+      visualPreviewPane: document.getElementById('visualPreviewPane'),
+      canvasWrapper: document.getElementById('canvasWrapper'),
+      previewCanvas: document.getElementById('previewCanvas'),
+      topClipOverlay: document.getElementById('topClipOverlay'),
+      topClipHandle: document.getElementById('topClipHandle'),
+      bottomClipOverlay: document.getElementById('bottomClipOverlay'),
+      bottomClipHandle: document.getElementById('bottomClipHandle'),
+      redactionOverlay: document.getElementById('redactionOverlay'),
+      cutlineHandle: document.getElementById('cutlineHandle'),
+      droppedOverlay: document.getElementById('droppedOverlay'),
+      visualEmptyState: document.getElementById('visualEmptyState'),
+
+      textPreviewPane: document.getElementById('textPreviewPane'),
+      btnTextScopePage: document.getElementById('btnTextScopePage'),
+      btnTextScopeChap: document.getElementById('btnTextScopeChap'),
+      cleanTextOutput: document.getElementById('cleanTextOutput'),
+
+      inputFilenameTpl: document.getElementById('inputFilenameTpl'),
+      tplPreview: document.getElementById('tplPreview'),
+      selectBookLang: document.getElementById('selectBookLang'),
+      selectPattern: document.getElementById('selectPattern'),
+      customRegexWrap: document.getElementById('customRegexWrap'),
+      inputCustomRegex: document.getElementById('inputCustomRegex'),
+
+      lblBodyFont: document.getElementById('lblBodyFont'),
+      lblDelta: document.getElementById('lblDelta'),
+      sliderDelta: document.getElementById('sliderDelta'),
+      lblThresholdPt: document.getElementById('lblThresholdPt'),
+
+      chkFrontMatter: document.getElementById('chkFrontMatter'),
+      chkDividers: document.getElementById('chkDividers'),
+      chkBackMatter: document.getElementById('chkBackMatter'),
+      chkFootnotes: document.getElementById('chkFootnotes'),
+      chkDropFnPages: document.getElementById('chkDropFnPages'),
+      chkProtectPoems: document.getElementById('chkProtectPoems'),
+      chkInlineSuper: document.getElementById('chkInlineSuper'),
+      btnReanalyze: document.getElementById('btnReanalyze'),
+
+      selectExportFormat: document.getElementById('selectExportFormat'),
+      exportProgressWrap: document.getElementById('exportProgressWrap'),
+      exportProgressText: document.getElementById('exportProgressText'),
+      exportProgressBar: document.getElementById('exportProgressBar'),
+      btnExportCurrent: document.getElementById('btnExportCurrent'),
+      btnExportZip: document.getElementById('btnExportZip'),
+      btnExportZipLabel: document.getElementById('btnExportZipLabel'),
+
+      // Modals
+      splitModal: document.getElementById('splitModal'),
+      splitModalTitle: document.getElementById('splitModalTitle'),
+      btnCloseSplitModal: document.getElementById('btnCloseSplitModal'),
+      splitPageInput: document.getElementById('splitPageInput'),
+      splitNumInput: document.getElementById('splitNumInput'),
+      splitTitleInput: document.getElementById('splitTitleInput'),
+      btnCancelSplit: document.getElementById('btnCancelSplit'),
+      btnConfirmSplit: document.getElementById('btnConfirmSplit'),
+
+      insertModal: document.getElementById('insertModal'),
+      btnCloseInsertModal: document.getElementById('btnCloseInsertModal'),
+      insertNumInput: document.getElementById('insertNumInput'),
+      insertStartInput: document.getElementById('insertStartInput'),
+      insertEndInput: document.getElementById('insertEndInput'),
+      insertTitleInput: document.getElementById('insertTitleInput'),
+      insertAutoTrim: document.getElementById('insertAutoTrim'),
+      btnCancelInsert: document.getElementById('btnCancelInsert'),
+      btnConfirmInsert: document.getElementById('btnConfirmInsert'),
+
+      toastContainer: document.getElementById('toastContainer'),
+    };
+
+    // =========================================================================
+    // UTILITY FUNCTIONS (NORMALIZATION, ORDINALS, MATRIX MATH, TOASTS)
+    // =========================================================================
+    function showToast(message, type = 'info') {
+      const colors = {
+        info: 'bg-stone-900 text-white border-stone-800',
+        success: 'bg-emerald-700 text-white border-emerald-600',
+        warn: 'bg-amber-600 text-white border-amber-500',
+        error: 'bg-red-700 text-white border-red-600',
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-2.5 rounded-xl border shadow-lg text-xs font-medium flex items-center gap-2 transition-all duration-300 opacity-0 translate-y-1 ${colors[type] || colors.info}`;
+      el.textContent = message;
+      els.toastContainer.appendChild(el);
+      requestAnimationFrame(() => el.classList.remove('opacity-0', 'translate-y-1'));
+      setTimeout(() => {
+        el.classList.add('opacity-0', '-translate-y-1');
+        setTimeout(() => el.remove(), 300);
+      }, 3600);
+    }
+
+    function setView(viewName) {
+      els.uploadView.classList.toggle('hidden', viewName !== 'upload');
+      els.uploadView.classList.toggle('flex', viewName === 'upload');
+      els.scanningView.classList.toggle('hidden', viewName !== 'scanning');
+      els.scanningView.classList.toggle('flex', viewName === 'scanning');
+      els.workspaceView.classList.toggle('hidden', viewName !== 'workspace');
+      els.workspaceView.classList.toggle('grid', viewName === 'workspace');
+      els.headerMeta.classList.toggle('hidden', viewName !== 'workspace');
+      els.headerMeta.classList.toggle('flex', viewName === 'workspace');
+    }
+
+    function escapeHtml(s) {
+      return (s || '').replace(/[&<>"']/g, ch => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[ch]));
+    }
+
+    function romanToInt(roman) {
+      if (!roman) return NaN;
+      const map = { I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000 };
+      const s = roman.toUpperCase().trim();
+      if (!/^[IVXLCDM]+$/.test(s)) return NaN;
+      let total = 0;
+      let prev = 0;
+      for (let i = s.length - 1; i >= 0; i--) {
+        const curr = map[s[i]] || 0;
+        if (curr < prev) total -= curr;
+        else total += curr;
+        prev = curr;
+      }
+      return total;
+    }
+
+    function intToRoman(num) {
+      if (!Number.isFinite(num) || num <= 0) return String(num);
+      const pairs = [
+        [1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'],
+        [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'],
+        [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']
+      ];
+      let n = Math.floor(num);
+      let out = '';
+      for (const [val, sym] of pairs) {
+        while (n >= val) { out += sym; n -= val; }
+      }
+      return out;
+    }
+
+    function persianToAsciiDigits(str) {
+      if (!str) return '';
+      return str
+        .replace(/[\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) - 0x06F0))
+        .replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660));
+    }
+
+    function asciiToPersianDigits(val) {
+      return String(val).replace(/\d/g, d => String.fromCharCode(0x06F0 + Number(d)));
+    }
+
+    function normalizePersianText(str) {
+      if (!str) return '';
+      const ZWNJ_TOKEN = '\uE000';
+      let s = str.replace(/\u200C/g, ZWNJ_TOKEN);
+      s = s.normalize('NFKC');
+      s = s.replace(new RegExp(ZWNJ_TOKEN, 'g'), '\u200C');
+      s = s
+        .replace(/[\u064A\u0649\u06CC]/g, 'ی')
+        .replace(/[\u0643\u06A9]/g, 'ک')
+        .replace(/[\u0629\u06C0]/g, 'ه')
+        .replace(/[\u064B-\u065F\u0670]/g, '') // Strip Arabic diacritics
+        .replace(/[\u200E\u200F\u202A-\u202E]/g, '');
+      return s;
+    }
+
+    // Deep canonical form for matching (strips spaces, ZWNJ, tatweel, punctuation, converts digits to ASCII)
+    function canonicalPersianMatch(str) {
+      return persianToAsciiDigits(normalizePersianText(str))
+        .replace(/[\u0640\u200C\s:\-–—.،؛()\[\]«»"']+/g, '')
+        .trim();
+    }
+
+    // Comprehensive Persian ordinal lookup (1..100, space/ZWNJ-collapsed)
+    const PERSIAN_ORDINAL_COMPACT = new Map([
+      ['اول', 1], ['یکم', 1], ['نخست', 1], ['نخستین', 1], ['یک', 1],
+      ['دوم', 2], ['دویم', 2], ['دو', 2],
+      ['سوم', 3], ['سیم', 3], ['سه', 3],
+      ['چهارم', 4], ['چارم', 4], ['چهار', 4],
+      ['پنجم', 5], ['پنج', 5],
+      ['ششم', 6], ['شش', 6],
+      ['هفتم', 7], ['هفت', 7],
+      ['هشتم', 8], ['هشت', 8],
+      ['نهم', 9], ['نه', 9],
+      ['دهم', 10], ['ده', 10],
+      ['یازدهم', 11], ['یازدھم', 11],
+      ['دوازدهم', 12],
+      ['سیزدهم', 13],
+      ['چهاردهم', 14], ['چاردهم', 14],
+      ['پانزدهم', 15], ['پونزدهم', 15],
+      ['شانزدهم', 16], ['شونزدهم', 16],
+      ['هفدهم', 17], ['هفتدهم', 17],
+      ['هجدهم', 18], ['هیجدهم', 18], ['هژدهم', 18],
+      ['نوزدهم', 19],
+      ['بیستم', 20], ['بیست', 20],
+      ['سیام', 30], ['سی', 30],
+      ['چهلم', 40], ['چهل', 40],
+      ['پنجاهم', 50], ['پنجاه', 50],
+      ['شصتم', 60], ['شصت', 60],
+      ['هفتادم', 70], ['هفتاد', 70],
+      ['هشتادم', 80], ['هشتاد', 80],
+      ['نودم', 90], ['نود', 90],
+      ['صدم', 100], ['صد', 100],
+    ]);
+
+    // Pre-populate compound ordinals 21..99 (e.g. بیستویکم, بیستودوم, سیویکم...)
+    (function populateCompoundOrdinals() {
+      const tens = [
+        [20, 'بیست'], [30, 'سی'], [40, 'چهل'], [50, 'پنجاه'],
+        [60, 'شصت'], [70, 'هفتاد'], [80, 'هشتاد'], [90, 'نود']
+      ];
+      const units = [
+        [1, ['یکم', 'اول']], [2, ['دوم', 'دویم']], [3, ['سوم']],
+        [4, ['چهارم', 'چارم']], [5, ['پنجم']], [6, ['ششم']],
+        [7, ['هفتم']], [8, ['هشتم']], [9, ['نهم']]
+      ];
+      for (const [tv, tw] of tens) {
+        for (const [uv, ulist] of units) {
+          for (const uw of ulist) {
+            PERSIAN_ORDINAL_COMPACT.set(`${tw}و${uw}`, tv + uv);
+            PERSIAN_ORDINAL_COMPACT.set(`${tw}${uw}`, tv + uv);
+          }
+        }
+      }
+    })();
+
+    // Generate all compact ordinal aliases for a specific integer (used by Pass-2 gap recovery)
+    function getPersianOrdinalAliasesForInt(num) {
+      const aliases = new Set([String(num)]);
+      for (const [key, val] of PERSIAN_ORDINAL_COMPACT.entries()) {
+        if (val === num) aliases.add(key);
+      }
+      if (num === 30) aliases.add('سیم');
+      return Array.from(aliases);
+    }
+
+    function persianOrdinalToInt(tokenStr) {
+      if (!tokenStr) return NaN;
+      const compact = canonicalPersianMatch(tokenStr);
+      if (!compact) return NaN;
+      if (/^\d+$/.test(compact)) return parseInt(compact, 10);
+      if (PERSIAN_ORDINAL_COMPACT.has(compact)) {
+        // Disambiguate "سیم" (30 when standalone "سی ام", 3 only if explicitly intended)
+        if (compact === 'سیم' && /سی[\u200C\s]+ام/.test(normalizePersianText(tokenStr))) return 30;
+        return PERSIAN_ORDINAL_COMPACT.get(compact);
+      }
+      // Try matching longest prefix in compact string (e.g. "چهاردهمهنریونان" -> 14)
+      const keysByLen = Array.from(PERSIAN_ORDINAL_COMPACT.keys()).sort((a, b) => b.length - a.length);
+      for (const k of keysByLen) {
+        if (compact === k) return PERSIAN_ORDINAL_COMPACT.get(k);
+      }
+      return NaN;
+    }
+
+    function parseChapterNumber(rawToken) {
+      if (!rawToken) return NaN;
+      const ascii = persianToAsciiDigits(rawToken.trim());
+      if (/^\d+$/.test(ascii)) return parseInt(ascii, 10);
+      const rom = romanToInt(ascii);
+      if (!Number.isNaN(rom)) return rom;
+      return persianOrdinalToInt(rawToken);
+    }
+
+    function multiplyMatrices(m1, m2) {
+      return [
+        m1[0] * m2[0] + m1[2] * m2[1],
+        m1[1] * m2[0] + m1[3] * m2[1],
+        m1[0] * m2[2] + m1[2] * m2[3],
+        m1[1] * m2[2] + m1[3] * m2[3],
+        m1[0] * m2[4] + m1[2] * m2[5] + m1[4],
+        m1[1] * m2[4] + m1[3] * m2[5] + m1[5],
+      ];
+    }
+
+    function applyTransform(m, x, y) {
+      return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+    }
+
+    function sanitizeForWinAnsi(text) {
+      return (text || '')
+        .replace(/[\u2018\u2019\u201A]/g, "'")
+        .replace(/[\u201C\u201D\u201E]/g, '"')
+        .replace(/[\u2013\u2014]/g, '-')
+        .replace(/\u2026/g, '...')
+        .replace(/\u00A0/g, ' ')
+        .replace(/\uFB01/g, 'fi')
+        .replace(/\uFB02/g, 'fl')
+        .replace(/\u200C/g, ' ')
+        .replace(/[^\x20-\x7E\xA0-\xFF\n]/g, '');
+    }
+
+    function sanitizeFilename(name) {
+      return (name || 'chapter')
+        .replace(/[<>:"/\\|?*\x00-\x1F]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 110) || 'chapter';
+    }
+
+    function formatChapterFilename(chap) {
+      const tpl = els.inputFilenameTpl.value || (state.isRtl ? 'Chapter {n}_FA' : 'Chapter {n}_EN');
+      const ext = els.selectExportFormat.value === 'txt' ? '.txt' : '.pdf';
+      const titleSlug = sanitizeFilename(chap.title || '').replace(/\s+/g, '_');
+      const base = tpl
+        .replace(/\{n\}/gi, String(chap.number))
+        .replace(/\{roman\}/gi, chap.roman || intToRoman(chap.number))
+        .replace(/\{title\}/gi, titleSlug);
+      return sanitizeFilename(base) + ext;
+    }
+
+    function updateTemplatePreview() {
+      const sample = {
+        number: 1,
+        roman: 'I',
+        title: state.isRtl ? 'عوامل کلی تمدن' : 'Crete'
+      };
+      els.tplPreview.textContent = formatChapterFilename(sample);
+    }
+
+    function updateDeltaLabel() {
+      const delta = parseFloat(els.sliderDelta.value);
+      els.lblDelta.textContent = `-${delta.toFixed(1)}pt`;
+      els.lblBodyFont.textContent = `${state.bodyFontSize.toFixed(1)}pt`;
+      els.lblThresholdPt.textContent = `${Math.max(4, state.bodyFontSize - delta).toFixed(1)}pt`;
+    }
+
+    function getSelectedChapter() {
+      return state.chapters.find(c => c.id === state.selectedChapterId) || null;
+    }
+
+    function sortChaptersChronologically() {
+      state.chapters.sort((a, b) => {
+        if (a.startPage !== b.startPage) return a.startPage - b.startPage;
+        const ay = a.startClipY || 0;
+        const by = b.startClipY || 0;
+        return ay - by;
+      });
+    }
+
+    // =========================================================================
+    // PDF.JS HORIZONTAL RULE DETECTION & RTL-AWARE LINE CLUSTERING
+    // =========================================================================
+    async function detectHorizontalRules(page, pageWidth, pageHeight) {
+      const rules = [];
+      try {
+        const opList = await page.getOperatorList();
+        const OPS = pdfjsLib.OPS;
+        let ctm = [1, 0, 0, 1, 0, 0];
+        const stack = [];
+        let curX = 0;
+        let curY = 0;
+        let pendingSegments = [];
+
+        const recordRule = (x0, y0, x1, y1) => {
+          const minX = Math.min(x0, x1);
+          const maxX = Math.max(x0, x1);
+          const minY = Math.min(y0, y1);
+          const maxY = Math.max(y0, y1);
+          const w = maxX - minX;
+          const h = maxY - minY;
+          const yTop = pageHeight - (minY + maxY) / 2;
+          if (h <= 3.5 && w >= 24 && w <= pageWidth * 0.94 && yTop > pageHeight * 0.12 && yTop < pageHeight * 0.94) {
+            rules.push({ yTop, x0: minX, x1: maxX, width: w });
+          }
+        };
+
+        for (let i = 0; i < opList.fnArray.length; i++) {
+          const fn = opList.fnArray[i];
+          const args = opList.argsArray[i];
+
+          if (fn === OPS.save) {
+            stack.push([...ctm]);
+          } else if (fn === OPS.restore) {
+            if (stack.length) ctm = stack.pop();
+          } else if (fn === OPS.transform && args && args.length === 6) {
+            ctm = multiplyMatrices(ctm, args);
+          } else if (fn === OPS.moveTo && args && args.length >= 2) {
+            curX = args[0];
+            curY = args[1];
+          } else if (fn === OPS.lineTo && args && args.length >= 2) {
+            const p0 = applyTransform(ctm, curX, curY);
+            const p1 = applyTransform(ctm, args[0], args[1]);
+            pendingSegments.push([p0[0], p0[1], p1[0], p1[1]]);
+            curX = args[0];
+            curY = args[1];
+          } else if (fn === OPS.rectangle && args && args.length >= 4) {
+            const [rx, ry, rw, rh] = args;
+            const p0 = applyTransform(ctm, rx, ry);
+            const p1 = applyTransform(ctm, rx + rw, ry + rh);
+            pendingSegments.push([p0[0], p0[1], p1[0], p1[1]]);
+          } else if (fn === OPS.constructPath && args && args.length >= 2) {
+            const subOps = args[0];
+            const coords = args[1];
+            let ci = 0;
+            for (let s = 0; s < subOps.length; s++) {
+              const so = subOps[s];
+              if (so === OPS.moveTo) {
+                curX = coords[ci++];
+                curY = coords[ci++];
+              } else if (so === OPS.lineTo) {
+                const nx = coords[ci++];
+                const ny = coords[ci++];
+                const p0 = applyTransform(ctm, curX, curY);
+                const p1 = applyTransform(ctm, nx, ny);
+                pendingSegments.push([p0[0], p0[1], p1[0], p1[1]]);
+                curX = nx;
+                curY = ny;
+              } else if (so === OPS.curveTo) {
+                ci += 4;
+                curX = coords[ci++];
+                curY = coords[ci++];
+              } else if (so === OPS.curveTo2 || so === OPS.curveTo3) {
+                ci += 2;
+                curX = coords[ci++];
+                curY = coords[ci++];
+              } else if (so === OPS.rectangle) {
+                const rx = coords[ci++];
+                const ry = coords[ci++];
+                const rw = coords[ci++];
+                const rh = coords[ci++];
+                const p0 = applyTransform(ctm, rx, ry);
+                const p1 = applyTransform(ctm, rx + rw, ry + rh);
+                pendingSegments.push([p0[0], p0[1], p1[0], p1[1]]);
+              }
+            }
+          } else if (
+            fn === OPS.stroke || fn === OPS.closeStroke ||
+            fn === OPS.fill || fn === OPS.eoFill ||
+            fn === OPS.fillStroke || fn === OPS.eoFillStroke ||
+            fn === OPS.closeFillStroke || fn === OPS.closeEOFillStroke
+          ) {
+            for (const seg of pendingSegments) {
+              recordRule(seg[0], seg[1], seg[2], seg[3]);
+            }
+            pendingSegments = [];
+          } else if (fn === OPS.endPath) {
+            pendingSegments = [];
+          }
+        }
+      } catch (_) {}
+
+      rules.sort((a, b) => a.yTop - b.yTop);
+      const unique = [];
+      for (const r of rules) {
+        if (!unique.length || Math.abs(unique[unique.length - 1].yTop - r.yTop) > 3) {
+          unique.push(r);
+        }
+      }
+      return unique;
+    }
+
+    // Defined cleanly BEFORE assembleLineText so Persian RTL line reconstruction never throws ReferenceError
+    function isLatinOnlySpan(str) {
+      const t = (str || '').trim();
+      if (!t) return false;
+      return /[A-Za-z]/.test(t) && !/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(t);
+    }
+
+    function assembleLineText(spans, lineIsRtl, stripSuperscripts, bodyFontSize) {
+      if (!spans.length) return '';
+      const working = spans.filter(sp => {
+        if (!stripSuperscripts) return true;
+        const txt = sp.text.trim();
+        if (!txt) return false;
+        const isSmallMarker = sp.size < bodyFontSize - 1.4 && (
+          /^[0-9۰-۹٠-٩]{1,3}[a-z]?$/.test(txt) ||
+          /^(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII|XIII|XIV|XV|XVI|XVII|XVIII|XIX|XX|[*†‡§٭])$/.test(txt)
+        );
+        if (isSmallMarker && sp !== spans[0]) return false;
+        return true;
+      });
+
+      if (!working.length) return '';
+
+      let ordered;
+      if (lineIsRtl) {
+        const rtlSorted = [...working].sort((a, b) => b.x0 - a.x0);
+        ordered = [];
+        let i = 0;
+        while (i < rtlSorted.length) {
+          if (isLatinOnlySpan(rtlSorted[i].text)) {
+            const run = [];
+            while (i < rtlSorted.length && isLatinOnlySpan(rtlSorted[i].text)) {
+              run.push(rtlSorted[i]);
+              i++;
+            }
+            run.sort((a, b) => a.x0 - b.x0);
+            ordered.push(...run);
+          } else {
+            ordered.push(rtlSorted[i]);
+            i++;
+          }
+        }
+      } else {
+        ordered = [...working].sort((a, b) => a.x0 - b.x0);
+      }
+
+      let out = '';
+      for (let i = 0; i < ordered.length; i++) {
+        const cur = ordered[i];
+        const prev = i > 0 ? ordered[i - 1] : null;
+        const seg = cur.text;
+        if (prev) {
+          const gap = lineIsRtl ? (prev.x0 - cur.x1) : (cur.x0 - prev.x1);
+          const needsSpace = gap > Math.max(1.2, cur.size * 0.14) && !out.endsWith(' ') && !seg.startsWith(' ');
+          if (needsSpace) out += ' ';
+        }
+        out += seg;
+      }
+      return out.replace(/\s+/g, ' ').trim();
+    }
+
+    async function extractPageStructure(page, pageNum) {
+      const viewport = page.getViewport({ scale: 1.0 });
+      const width = viewport.width;
+      const height = viewport.height;
+
+      const [textContent, rules] = await Promise.all([
+        page.getTextContent({ includeMarkedContent: false }),
+        detectHorizontalRules(page, width, height)
+      ]);
+
+      const rawSpans = [];
+      for (const item of textContent.items) {
+        if (!item.str || !item.str.trim()) continue;
+        const tx = item.transform;
+        const fontSize = Math.hypot(tx[0], tx[1]) || Math.abs(tx[3]) || item.height || 10;
+        const x0 = tx[4];
+        const w = Math.abs(item.width || 0);
+        const x1 = x0 + w;
+        const yBottomPdf = tx[5];
+        const yTop = height - (yBottomPdf + fontSize * 0.85);
+        const text = normalizePersianText(item.str);
+        if (!text.trim()) continue;
+
+        rawSpans.push({
+          text,
+          size: fontSize,
+          x0,
+          x1,
+          yTop,
+          yBottom: height - yBottomPdf,
+        });
+      }
+
+      rawSpans.sort((a, b) => a.yTop - b.yTop);
+      const clusters = [];
+      for (const sp of rawSpans) {
+        let bestCluster = null;
+        let bestDist = Infinity;
+        for (let i = clusters.length - 1; i >= Math.max(0, clusters.length - 6); i--) {
+          const c = clusters[i];
+          const tol = Math.max(3.5, Math.min(c.maxSize, sp.size) * 0.48);
+          const dist = Math.abs(c.yTop - sp.yTop);
+          if (dist <= tol && dist < bestDist) {
+            bestDist = dist;
+            bestCluster = c;
+          }
+        }
+        if (bestCluster) {
+          bestCluster.spans.push(sp);
+          bestCluster.yTop = Math.min(bestCluster.yTop, sp.yTop);
+          bestCluster.yBottom = Math.max(bestCluster.yBottom, sp.yBottom);
+          bestCluster.x0 = Math.min(bestCluster.x0, sp.x0);
+          bestCluster.x1 = Math.max(bestCluster.x1, sp.x1);
+          bestCluster.maxSize = Math.max(bestCluster.maxSize, sp.size);
+        } else {
+          clusters.push({
+            spans: [sp],
+            yTop: sp.yTop,
+            yBottom: sp.yBottom,
+            x0: sp.x0,
+            x1: sp.x1,
+            maxSize: sp.size,
+          });
+        }
+      }
+
+      clusters.sort((a, b) => a.yTop - b.yTop);
+
+      const lines = clusters.map(c => {
+        let sizeSum = 0;
+        let charCount = 0;
+        let rtlChars = 0;
+        let totalLetters = 0;
+        for (const sp of c.spans) {
+          const t = sp.text.trim();
+          const len = t.length;
+          sizeSum += sp.size * len;
+          charCount += len;
+          const rtlMatch = t.match(/[\u0600-\u06FF]/g);
+          if (rtlMatch) rtlChars += rtlMatch.length;
+          const letterMatch = t.match(/[A-Za-z\u0600-\u06FF]/g);
+          if (letterMatch) totalLetters += letterMatch.length;
+        }
+        const avgSize = charCount > 0 ? sizeSum / charCount : c.maxSize;
+        const isRtl = totalLetters > 0 ? (rtlChars / totalLetters) >= 0.35 : false;
+        const text = assembleLineText(c.spans, isRtl, false, avgSize);
+        return {
+          text,
+          spans: c.spans,
+          avgSize: Number(avgSize.toFixed(2)),
+          maxSize: Number(c.maxSize.toFixed(2)),
+          yTop: c.yTop,
+          yBottom: c.yBottom,
+          x0: c.x0,
+          x1: c.x1,
+          width: Math.max(0, c.x1 - c.x0),
+          isRtl,
+        };
+      }).filter(l => l.text.length > 0);
+
+      return { pageNum, width, height, rules, lines };
+    }
+
+    // =========================================================================
+    // BOOK CALIBRATION & LANGUAGE DETECTION
+    // =========================================================================
+    function calibrateBook() {
+      const pages = state.pagesData;
+      if (!pages.length) return;
+
+      const langPref = els.selectBookLang.value;
+      if (langPref === 'fa') {
+        state.bookLang = 'fa';
+      } else if (langPref === 'en') {
+        state.bookLang = 'en';
+      } else {
+        let rtlCount = 0;
+        let latinCount = 0;
+        const step = Math.max(1, Math.floor(pages.length / 25));
+        for (let i = 0; i < pages.length; i += step) {
+          for (const l of pages[i].lines) {
+            const fa = l.text.match(/[\u0600-\u06FF]/g);
+            const en = l.text.match(/[A-Za-z]/g);
+            if (fa) rtlCount += fa.length;
+            if (en) latinCount += en.length;
+          }
+        }
+        state.bookLang = rtlCount > latinCount ? 'fa' : 'en';
+      }
+      state.isRtl = state.bookLang === 'fa';
+
+      if (!state.userEditedTemplate) {
+        els.inputFilenameTpl.value = state.isRtl ? 'Chapter {n}_FA' : 'Chapter {n}_EN';
+      }
+      els.metaLang.textContent = state.isRtl ? 'FA · RTL' : 'EN · LTR';
+
+      const sizeHist = new Map();
+      const step = Math.max(1, Math.floor(pages.length / 30));
+      for (let i = 0; i < pages.length; i += step) {
+        const p = pages[i];
+        for (const l of p.lines) {
+          if (l.text.length < 24) continue;
+          if (l.yTop < p.height * 0.06 || l.yTop > p.height * 0.94) continue;
+          const bucket = Math.round(l.avgSize * 2) / 2;
+          sizeHist.set(bucket, (sizeHist.get(bucket) || 0) + l.text.length);
+        }
+      }
+
+      let dominantSize = 11.0;
+      let maxWeight = -1;
+      for (const [sz, wt] of sizeHist.entries()) {
+        if (wt > maxWeight) {
+          maxWeight = wt;
+          dominantSize = sz;
+        }
+      }
+      state.bodyFontSize = dominantSize;
+
+      const leftSamples = [];
+      const rightSamples = [];
+      const widthSamples = [];
+      for (let i = 0; i < pages.length; i += step) {
+        const p = pages[i];
+        for (const l of p.lines) {
+          if (Math.abs(l.avgSize - dominantSize) <= 0.7 && l.text.length >= 35) {
+            leftSamples.push(l.x0);
+            rightSamples.push(l.x1);
+            widthSamples.push(l.width);
+          }
+        }
+      }
+      const percentile = (arr, pct, fallback) => {
+        if (!arr.length) return fallback;
+        const sorted = [...arr].sort((a, b) => a - b);
+        const idx = Math.min(sorted.length - 1, Math.max(0, Math.floor(sorted.length * pct)));
+        return sorted[idx];
+      };
+
+      const defaultWidth = pages[0]?.width || 520;
+      state.bodyLeftMargin = percentile(leftSamples, 0.15, 56);
+      state.bodyRightMargin = percentile(rightSamples, 0.85, defaultWidth - 56);
+      state.bodyLineWidth = percentile(widthSamples, 0.75, Math.max(200, state.bodyRightMargin - state.bodyLeftMargin));
+
+      updateDeltaLabel();
+      updateTemplatePreview();
+    }
+
+    // =========================================================================
+    // CHAPTER DETECTION, TOC GUARD, PASS-2 GAP RECOVERY & FOOTNOTE ANALYSIS
+    // =========================================================================
+    function isTocLine(text) {
+      const t = (text || '').trim();
+      if (!t) return false;
+      if (/(?:_{3,}|\.{3,}|ـ{3,}|…{2,}|-{4,})/.test(t)) return true;
+      const ascii = persianToAsciiDigits(t);
+      if (/^\d{1,4}\s+(?:فصل|CHAPTER)\b/i.test(ascii)) return true;
+      if (/^(?:فصل|CHAPTER)\b.*\s+\d{1,4}\s*$/i.test(ascii)) return true;
+      return false;
+    }
+
+    function isSubSectionLine(text) {
+      const t = (text || '').trim();
+      if (!t) return false;
+      // Leading Roman/pipe/digit sub-heading: "I- مدیترانه‌ای", "II - بازیافتن کرت", "۱- کار", "2. Society"
+      if (/^(?:[IVXLCDM]{1,5}|\|{1,4}|[۰-۹٠-٩0-9]{1,3})\s*[-–—.)]\s*\S/i.test(t)) return true;
+      if (/^[-–—]\s*(?:[IVXLCDM]{1,5}|[۰-۹٠-٩0-9]{1,3})\s*[-–—]\s*\S/i.test(t)) return true;
+      // Trailing Roman sub-heading in RTL extraction: "سوباریس - I", "اسرار - III"
+      if (/\s[-–—]\s*(?:[IVXLCDM]{1,5}|\|{1,4})\s*$/i.test(t)) return true;
+      // Leading Roman numeral followed by Persian word (TOC outline item like "II بازیافتن کرت")
+      if (/^(?:[IVXLCDM]{1,5})\s+[\u0600-\u06FF]/.test(t)) return true;
+      return false;
+    }
+
+    // Match a chapter header on a single line (supports broken glyph spacing inside "فصل" & ordinals)
+    function matchChapterLine(lineText, mode) {
+      const t = (lineText || '').trim();
+      if (!t || t.length > 90) return null;
+      if (isTocLine(t) || isSubSectionLine(t)) return null;
+
+      if (mode === 'custom') {
+        try {
+          const rx = new RegExp(els.inputCustomRegex.value, 'i');
+          const m = t.match(rx);
+          if (m) {
+            const raw = m[1] || m[2] || '';
+            return { number: parseChapterNumber(raw), matchLen: m[0].length, matchedText: m[0] };
+          }
+        } catch (_) {}
+        return null;
+      }
+
+      // English matchers
+      if (mode === 'roman_only' || mode === 'roman_arabic' || mode === 'auto') {
+        const rx = mode === 'roman_only'
+          ? /^\s*CHAPTER\s+([IVXLCDM]+)\b/i
+          : /^\s*CHAPTER\s+([IVXLCDM]+|\d+)\b/i;
+        const m = t.match(rx);
+        if (m) {
+          const num = parseChapterNumber(m[1]);
+          if (Number.isFinite(num)) {
+            return { number: num, matchLen: m[0].length, matchedText: m[0] };
+          }
+        }
+      }
+
+      // Persian matchers (handles "فصل اول", "ف ص ل اول", "فصل بیست و یکم", "فصل ۱۴", "بخش دوم", etc.)
+      if (mode === 'persian_fasl' || mode === 'persian_broad' || mode === 'auto') {
+        const norm = normalizePersianText(t).replace(/\u0640/g, '');
+        const keywordRx = mode === 'persian_broad'
+          ? /^\s*(?:ف\s*ص\s*ل|ب\s*خ\s*ش|گ\s*ف\s*ت\s*ا\s*ر|ب\s*ا\s*ب)\s+(.+)$/
+          : /^\s*ف\s*ص\s*ل\s+(.+)$/;
+        const km = norm.match(keywordRx);
+        if (km) {
+          const afterKw = km[1].trim();
+          // Split off inline title after colon/dash if present, or take first 1..4 words
+          const beforeSep = afterKw.split(/[:\-–—]/)[0].trim();
+          const words = beforeSep.split(/\s+/).filter(Boolean);
+
+          // Try 4, 3, 2, 1 word prefixes (handles "بیست و ی کم", "سی ام", "چهاردهم", "۱۴")
+          for (let take = Math.min(4, words.length); take >= 1; take--) {
+            const candidate = words.slice(0, take).join(' ');
+            const num = persianOrdinalToInt(candidate);
+            if (Number.isFinite(num) && num >= 1 && num <= 200) {
+              // Ensure remainder isn't a long body prose sentence
+              const restWords = words.slice(take).join(' ');
+              if (restWords.length > 55 || /[؛؟!?]/.test(restWords)) continue;
+              const prefixEnd = norm.indexOf(words[take - 1]) + words[take - 1].length;
+              return { number: num, matchLen: Math.min(t.length, prefixEnd), matchedText: t.slice(0, Math.min(t.length, prefixEnd)) };
+            }
+          }
+        }
+      }
+
+      return null;
+    }
+
+    function isTocPage(pageData, mode, inFrontMatterZone) {
+      const topLines = pageData.lines.filter(l => l.yTop <= pageData.height * 0.35);
+      const explicitTocRx = /^\s*(?:TABLE\s+OF\s+CONTENTS|CONTENTS|فهرست(?:\s+مطالب|\s+مندرجات|\s+فصل[\u200C\s]*ها)?)\s*$/i;
+      if (topLines.some(l => explicitTocRx.test(l.text.trim()))) return true;
+
+      let leaderLines = 0;
+      let chapMatchesOnPage = 0;
+      let subItemLines = 0;
+      let longProseLines = 0;
+
+      for (const l of pageData.lines) {
+        const t = l.text.trim();
+        if (!t) continue;
+        if (isTocLine(t)) leaderLines++;
+        if (isSubSectionLine(t)) subItemLines++;
+        const noLeaders = t.replace(/[_\.ـ…\-]+/g, ' ').trim();
+        if (noLeaders.length >= 62 && !isTocLine(t)) longProseLines++;
+        if (matchChapterLine(t, mode)) chapMatchesOnPage++;
+      }
+
+      // Always reject pages with explicit leader lines (e.g. "____ 679")
+      if (leaderLines >= 2) return true;
+
+      // Only apply aggressive outline heuristics in the front-matter zone so mid-book chapters with (I)(II) prose are NEVER rejected!
+      if (inFrontMatterZone) {
+        if (chapMatchesOnPage >= 2) return true;
+        if (chapMatchesOnPage >= 1 && subItemLines >= 4 && longProseLines <= 2) return true;
+        if (subItemLines >= 8 && longProseLines === 0) return true;
+      }
+
+      return false;
+    }
+
+    function isBackMatterStart(topLines) {
+      const enBack = /^\s*(NOTES|ENDNOTES|BIBLIOGRAPHY|INDEX|GLOSSARY|REFERENCES|APPENDIX|ABOUT THE AUTHORS?)\s*$/i;
+      const faBack = /^\s*(?:یادداشت[\u200C\s]*ها|پانویس[\u200C\s]*ها|پی[\u200C\s]*نوشت[\u200C\s]*ها|کتاب[\u200C\s]*نامهٔ?|کتاب[\u200C\s]*نام[هۀ]|منابع|فهرست\s+منابع|نمایه|واژه[\u200C\s]*نامه|فهرست\s+اعلام)(?:\s+.*)?$/;
+      for (const l of topLines) {
+        const t = l.text.trim();
+        if (enBack.test(t)) return true;
+        if (t.length <= 60 && faBack.test(t)) return true;
+      }
+      return false;
+    }
+
+    function isInterBookDividerPage(pageData, mode) {
+      // Never trim a page as a divider if it actually contains a chapter header!
+      for (const l of pageData.lines) {
+        if (matchChapterLine(l.text, mode)) return false;
+      }
+      const topLines = pageData.lines.filter(l => l.yTop <= pageData.height * 0.35);
+      const topJoined = topLines.map(l => l.text.trim()).join('\n');
+      const enDivider = /^\s*(BOOK\s+[IVXLCDM\d]+|PART\s+[IVXLCDM\d]+|CHRONOLOGICAL\s+TABLE)/im;
+      const faDivider = /^\s*(کتاب\s+(?:اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم|[۰-۹0-9]+)|جدول\s+تاریخی|گاهشمار|گاه[\u200C\s]*شمار)/m;
+      if (enDivider.test(topJoined) || faDivider.test(topJoined)) return true;
+
+      const yearLines = pageData.lines.filter(l => /^\s*\d{3,4}\s*[:\-–—]/.test(l.text)).length;
+      if (yearLines >= 6 && yearLines >= pageData.lines.length * 0.35) return true;
+      return false;
+    }
+
+    function isIsolatedPageNumber(line, pageHeight) {
+      const t = persianToAsciiDigits(line.text.trim());
+      if (!/^[\[\(]?\s*\d{1,4}\s*[\]\)]?$/.test(t)) return false;
+      return line.yTop < pageHeight * 0.11 || line.yTop > pageHeight * 0.87;
+    }
+
+    function getPageBodyMargins(pageData, bodyThreshold) {
+      const bodyLines = pageData.lines.filter(l =>
+        l.avgSize >= bodyThreshold &&
+        l.text.length >= 26 &&
+        !isIsolatedPageNumber(l, pageData.height)
+      );
+      if (bodyLines.length >= 2) {
+        const lefts = bodyLines.map(l => l.x0).sort((a, b) => a - b);
+        const rights = bodyLines.map(l => l.x1).sort((a, b) => a - b);
+        const leftIdx = Math.floor(lefts.length * 0.2);
+        const rightIdx = Math.min(rights.length - 1, Math.floor(rights.length * 0.8));
+        return {
+          left: lefts[leftIdx],
+          right: rights[rightIdx],
+          width: Math.max(120, rights[rightIdx] - lefts[leftIdx]),
+        };
+      }
+      return {
+        left: state.bodyLeftMargin,
+        right: state.bodyRightMargin,
+        width: state.bodyLineWidth,
+      };
+    }
+
+    function hasLeadingFootnoteMarker(text, isRtl) {
+      const t = (text || '').trim();
+      if (!t) return false;
+
+      if (isRtl) {
+        return /^(?:[\(\[]?[۰-۹٠-٩0-9]{1,3}[\)\]]?\s*[\-–—.:،)]|[*٭†‡§]\s+\S|[۰-۹٠-٩0-9]{1,3}\s+[\u0600-\u06FF«"'(])/.test(t);
+      }
+
+      if (/^I\s+(?:am|was|were|have|had|will|would|shall|should|can|could|may|might|must|do|did|don't|didn't|think|know|knew|say|said|see|saw|feel|felt|wish|want|love|loved|fear|hope|wept|went|came|stood|sat|heard|found|made|gave|took|looked|turned|held|cry|cried|swear|pray|tell|told|mean|believe|remember|cannot|never|ever|only|still|not|too|also|myself)\b/i.test(t)) {
+        return false;
+      }
+      if (/^I['’](?:m|ve|ll|d)\b/i.test(t)) return false;
+
+      if (/^(?:XX|XIX|XVIII|XVII|XVI|XV|XIV|XIII|XII|XI|X|IX|VIII|VII|VI|V|IV|III|II|I)(?:\s+|[\.\)]\s+)(?:["“'‘(]?[A-Z]|cf\.|e\.g\.|i\.e\.|see\b|ibid\.|op\.|loc\.)/.test(t)) {
+        return true;
+      }
+      if (/^(?:\d{1,3}[\.\)]\s+\S|\d{1,3}\s+["“'‘(]?[A-Z]|[*†‡§¶]\s*\S)/.test(t)) {
+        return true;
+      }
+      return false;
+    }
+
+    function isIndentedPoemOrBlockquote(candidateLines, pageMargins, isRtl) {
+      if (!candidateLines.length) return false;
+      let indentedCount = 0;
+      let narrowCount = 0;
+      for (const l of candidateLines) {
+        const isIndented = isRtl ? (l.x1 < pageMargins.right - 12) : (l.x0 > pageMargins.left + 12);
+        if (isIndented) indentedCount++;
+        if (l.width < pageMargins.width * 0.72) narrowCount++;
+      }
+      const indentRatio = indentedCount / candidateLines.length;
+      const narrowRatio = narrowCount / candidateLines.length;
+      return indentRatio >= 0.6 || (indentRatio >= 0.45 && narrowRatio >= 0.65);
+    }
+
+    function extractChapterTitle(pageData, headerLineIndex, matchLen) {
+      const headerLine = pageData.lines[headerLineIndex];
+      const remainder = headerLine.text
+        .slice(matchLen || 0)
+        .replace(/[_\.ـ…]{3,}.*$/g, '')
+        .replace(/^[\s:\-–—.]+/, '')
+        .trim();
+      if (remainder.length >= 2 && remainder.length <= 70 && !isSubSectionLine(remainder)) {
+        return remainder;
+      }
+
+      const nextLine = pageData.lines[headerLineIndex + 1];
+      if (
+        nextLine &&
+        !isIsolatedPageNumber(nextLine, pageData.height) &&
+        !isSubSectionLine(nextLine.text) &&
+        nextLine.yTop - headerLine.yBottom < 65 &&
+        nextLine.text.length <= 75
+      ) {
+        const isLongSummary = nextLine.text.includes(' - ') && nextLine.text.length > 45;
+        if (!isLongSummary) return nextLine.text.trim();
+      }
+
+      const prevLine = headerLineIndex > 0 ? pageData.lines[headerLineIndex - 1] : null;
+      if (
+        prevLine &&
+        !isIsolatedPageNumber(prevLine, pageData.height) &&
+        !isSubSectionLine(prevLine.text) &&
+        headerLine.yTop - prevLine.yBottom < 55 &&
+        prevLine.text.length >= 3 &&
+        prevLine.text.length <= 75
+      ) {
+        return prevLine.text.trim();
+      }
+
+      if (nextLine && !isIsolatedPageNumber(nextLine, pageData.height) && !isSubSectionLine(nextLine.text) && nextLine.text.length <= 90) {
+        return nextLine.text.trim();
+      }
+      return '';
+    }
+
+    function buildChapterCandidateFromHit(p, matchedIdx, chapNum, matchLen, recovered = false) {
+      const headerLine = p.lines[matchedIdx];
+      const title = extractChapterTitle(p, matchedIdx, matchLen);
+      const bodyLinesAbove = p.lines.slice(0, matchedIdx).filter(l =>
+        !isIsolatedPageNumber(l, p.height) &&
+        l.text.trim().length >= 25 &&
+        l.text.trim() !== title
+      );
+      const hasBodyAboveStart = bodyLinesAbove.length >= 2 && headerLine.yTop > p.height * 0.16;
+
+      let headerBlockTopY = headerLine.yTop;
+      if (matchedIdx > 0 && p.lines[matchedIdx - 1].text.trim() === title) {
+        headerBlockTopY = p.lines[matchedIdx - 1].yTop;
+      }
+
+      return {
+        id: state.nextChapterUid++,
+        number: chapNum,
+        roman: intToRoman(chapNum),
+        title: title || (state.isRtl ? `فصل ${asciiToPersianDigits(chapNum)}` : `Chapter ${chapNum}`),
+        startPage: p.pageNum,
+        endPage: p.pageNum,
+        startHeaderY: headerBlockTopY,
+        hasBodyAboveStart,
+        startClipY: hasBodyAboveStart ? Math.max(8, headerBlockTopY - 6) : null,
+        endClipY: null,
+        selected: true,
+        recovered,
+        autoMeta: new Map(),
+        overrides: new Map(),
+      };
+    }
+
+    // PASS-2 AUTOMATIC GAP RECOVERY SCANNER
+    // Re-scans ONLY the exact page range between Ch. A and Ch. B when a sequential gap exists
+    function runPass2GapRecovery(found) {
+      let recoveredCount = 0;
+      const toInsert = [];
+
+      for (let i = 0; i < found.length - 1; i++) {
+        const cur = found[i];
+        const nxt = found[i + 1];
+        const gap = nxt.number - cur.number;
+        if (gap <= 1 || gap > 8) continue;
+
+        const searchStart = cur.startPage;
+        const searchEnd = nxt.startPage;
+
+        for (let missingNum = cur.number + 1; missingNum < nxt.number; missingNum++) {
+          const faAliases = getPersianOrdinalAliasesForInt(missingNum);
+          const romanStr = intToRoman(missingNum);
+          let hit = null;
+
+          for (let pNum = searchStart; pNum <= searchEnd; pNum++) {
+            const p = state.pagesData[pNum - 1];
+            if (!p) continue;
+
+            for (let li = 0; li < p.lines.length; li++) {
+              const line = p.lines[li];
+              // Skip the exact header line of cur or nxt
+              if (pNum === cur.startPage && Math.abs(line.yTop - cur.startHeaderY) < 10) continue;
+              if (pNum === nxt.startPage && Math.abs(line.yTop - nxt.startHeaderY) < 10) continue;
+              if (isTocLine(line.text) || isSubSectionLine(line.text)) continue;
+
+              const compact = canonicalPersianMatch(line.text);
+              const upper = line.text.toUpperCase().trim();
+
+              // 1. Relaxed Persian check (forward "فصل<alias>" OR reversed "<alias>فصل")
+              let matched = false;
+              for (const alias of faAliases) {
+                if (
+                  compact.startsWith(`فصل${alias}`) ||
+                  compact.includes(`فصل${alias}`) && compact.length <= 45 ||
+                  compact.startsWith(`${alias}فصل`) ||
+                  compact.startsWith(`بخش${alias}`)
+                ) {
+                  matched = true;
+                  break;
+                }
+              }
+
+              // 2. Relaxed English check
+              if (!matched) {
+                const enRx = new RegExp(`\\bCHAPTER\\s+(?:${romanStr}|${missingNum})\\b`, 'i');
+                if (enRx.test(upper) && upper.length <= 55) matched = true;
+              }
+
+              // 3. Standalone larger/centered line matching just the missing ordinal/number
+              if (!matched && line.avgSize >= state.bodyFontSize + 1.0 && compact.length <= 16) {
+                if (faAliases.includes(compact) || upper === romanStr || upper === String(missingNum)) {
+                  matched = true;
+                }
+              }
+
+              if (matched) {
+                hit = buildChapterCandidateFromHit(p, li, missingNum, 0, true);
+                break;
+              }
+            }
+            if (hit) break;
+          }
+
+          if (hit) {
+            toInsert.push(hit);
+            recoveredCount++;
+          }
+        }
+      }
+
+      if (toInsert.length > 0) {
+        found.push(...toInsert);
+        found.sort((a, b) => {
+          if (a.startPage !== b.startPage) return a.startPage - b.startPage;
+          return (a.startHeaderY || 0) - (b.startHeaderY || 0);
+        });
+      }
+      return recoveredCount;
+    }
+
+    function analyzeChapterPages(chap) {
+      const stripFootnotes = els.chkFootnotes.checked;
+      const dropFnPages = els.chkDropFnPages.checked;
+      const protectPoems = els.chkProtectPoems.checked;
+      const delta = parseFloat(els.sliderDelta.value);
+      const bodyThreshold = state.bodyFontSize - delta;
+
+      chap.autoMeta = new Map();
+      let prevEndedInFootnotes = false;
+
+      for (let pNum = chap.startPage; pNum <= chap.endPage; pNum++) {
+        const pData = state.pagesData[pNum - 1];
+        if (!pData) continue;
+
+        const startClipY = (pNum === chap.startPage && chap.startClipY) ? chap.startClipY : null;
+        const endClipY = (pNum === chap.endPage && chap.endClipY) ? chap.endClipY : null;
+
+        if (!stripFootnotes) {
+          chap.autoMeta.set(pNum, {
+            status: 'clean',
+            cutY: null,
+            poemPreserved: false,
+            reason: ''
+          });
+          prevEndedInFootnotes = false;
+          continue;
+        }
+
+        const isFirstPageOfChap = (pNum === chap.startPage);
+        const margins = getPageBodyMargins(pData, bodyThreshold);
+
+        const contentLines = pData.lines.filter(l => {
+          if (isIsolatedPageNumber(l, pData.height)) return false;
+          if (startClipY !== null && l.yBottom <= startClipY) return false;
+          if (endClipY !== null && l.yTop >= endClipY) return false;
+          return true;
+        });
+
+        if (!contentLines.length) {
+          chap.autoMeta.set(pNum, { status: 'clean', cutY: null, poemPreserved: false, reason: 'Empty page' });
+          prevEndedInFootnotes = false;
+          continue;
+        }
+
+        const isBodyLine = (l) => {
+          const relY = startClipY !== null ? (l.yTop - startClipY) : l.yTop;
+          if (isFirstPageOfChap && relY < pData.height * 0.35 && l.avgSize >= bodyThreshold - 0.3) return true;
+          return l.avgSize >= bodyThreshold;
+        };
+
+        let lastBodyIdx = -1;
+        let bodyLineCount = 0;
+        for (let i = 0; i < contentLines.length; i++) {
+          if (isBodyLine(contentLines[i])) {
+            lastBodyIdx = i;
+            bodyLineCount++;
+          }
+        }
+
+        // CASE A: ZERO normal body lines -> potential pure footnote continuation page
+        if (bodyLineCount === 0 && !isFirstPageOfChap && endClipY === null) {
+          const allSmall = contentLines.every(l => l.avgSize < bodyThreshold);
+          const hasAnyMarker = contentLines.some(l => hasLeadingFootnoteMarker(l.text, state.isRtl));
+          const looksLikePoem = protectPoems && isIndentedPoemOrBlockquote(contentLines, margins, state.isRtl);
+
+          if (allSmall && !looksLikePoem && (hasAnyMarker || prevEndedInFootnotes)) {
+            if (dropFnPages) {
+              chap.autoMeta.set(pNum, {
+                status: 'dropped',
+                cutY: 0,
+                poemPreserved: false,
+                reason: 'Pure footnote continuation page (0 body lines)'
+              });
+            } else {
+              chap.autoMeta.set(pNum, {
+                status: 'partial',
+                cutY: Math.max(0, contentLines[0].yTop - 6),
+                poemPreserved: false,
+                reason: 'Footnotes masked (page drop disabled)'
+              });
+            }
+            prevEndedInFootnotes = true;
+            continue;
+          }
+
+          chap.autoMeta.set(pNum, {
+            status: 'clean',
+            cutY: null,
+            poemPreserved: looksLikePoem,
+            reason: looksLikePoem ? 'Poem/quote page preserved' : ''
+          });
+          prevEndedInFootnotes = false;
+          continue;
+        }
+
+        // CASE B: Page has body prose! NEVER drop the whole page.
+        const trailingLines = contentLines.slice(lastBodyIdx + 1);
+        if (!trailingLines.length) {
+          chap.autoMeta.set(pNum, { status: 'clean', cutY: null, poemPreserved: false, reason: '' });
+          prevEndedInFootnotes = false;
+          continue;
+        }
+
+        const lastBodyLine = contentLines[lastBodyIdx];
+        const firstTrailY = trailingLines[0].yTop;
+
+        const dividerRule = pData.rules.find(r =>
+          r.yTop >= (lastBodyLine.yBottom - 4) &&
+          r.yTop <= (firstTrailY + 6)
+        );
+
+        let firstMarkerIdx = -1;
+        for (let i = 0; i < trailingLines.length; i++) {
+          if (hasLeadingFootnoteMarker(trailingLines[i].text, state.isRtl)) {
+            firstMarkerIdx = i;
+            break;
+          }
+        }
+
+        const looksLikePoem = isIndentedPoemOrBlockquote(trailingLines, margins, state.isRtl);
+
+        if (protectPoems) {
+          if (dividerRule && (!looksLikePoem || firstMarkerIdx !== -1)) {
+            const cutY = Math.max(lastBodyLine.yBottom + 2, dividerRule.yTop - 4);
+            chap.autoMeta.set(pNum, { status: 'partial', cutY, poemPreserved: false, reason: 'Horizontal divider rule + footnotes detected' });
+            prevEndedInFootnotes = true;
+            continue;
+          }
+
+          if (firstMarkerIdx !== -1) {
+            const fnCandidateSlice = trailingLines.slice(firstMarkerIdx);
+            const fnLine = fnCandidateSlice[0];
+            const isFlush = state.isRtl
+              ? (fnLine.x1 >= margins.right - 22)
+              : (fnLine.x0 <= margins.left + 22);
+
+            if (isFlush || !isIndentedPoemOrBlockquote(fnCandidateSlice, margins, state.isRtl)) {
+              const cutY = Math.max(lastBodyLine.yBottom + 2, fnLine.yTop - 5);
+              chap.autoMeta.set(pNum, { status: 'partial', cutY, poemPreserved: firstMarkerIdx > 0, reason: 'Leading footnote marker detected' });
+              prevEndedInFootnotes = true;
+              continue;
+            }
+          }
+
+          chap.autoMeta.set(pNum, {
+            status: 'clean',
+            cutY: null,
+            poemPreserved: looksLikePoem || trailingLines.length >= 2,
+            reason: 'Bottom reduced-type poem or blockquote preserved'
+          });
+          prevEndedInFootnotes = false;
+        } else {
+          if (dividerRule || firstMarkerIdx !== -1 || firstTrailY > pData.height * 0.35) {
+            const cutY = dividerRule
+              ? Math.max(lastBodyLine.yBottom + 2, dividerRule.yTop - 4)
+              : Math.max(lastBodyLine.yBottom + 2, firstTrailY - 5);
+            chap.autoMeta.set(pNum, { status: 'partial', cutY, poemPreserved: false, reason: 'Smaller-font trailing block masked' });
+            prevEndedInFootnotes = true;
+          } else {
+            chap.autoMeta.set(pNum, { status: 'clean', cutY: null, poemPreserved: false, reason: '' });
+            prevEndedInFootnotes = false;
+          }
+        }
+      }
+    }
+
+    function getEffectivePageMeta(chap, pageNum) {
+      const auto = chap.autoMeta?.get(pageNum) || { status: 'clean', cutY: null, poemPreserved: false, reason: '' };
+      const ov = chap.overrides?.get(pageNum);
+      const startClipY = (pageNum === chap.startPage && chap.startClipY) ? chap.startClipY : null;
+      const endClipY = (pageNum === chap.endPage && chap.endClipY) ? chap.endClipY : null;
+      if (ov) {
+        return { ...ov, startClipY, endClipY, isOverride: true };
+      }
+      return { ...auto, startClipY, endClipY, isOverride: false };
+    }
+
+    function runAnalysisRules() {
+      calibrateBook();
+
+      const mode = els.selectPattern.value;
+      const stripFront = els.chkFrontMatter.checked;
+      const trimDividers = els.chkDividers.checked;
+      const stopBack = els.chkBackMatter.checked;
+
+      const found = [];
+      let bookEndPage = state.numPages;
+      const frontZoneLimit = Math.max(12, Math.ceil(state.numPages * 0.15));
+      let seenSubstantialProse = false;
+
+      for (let i = 0; i < state.pagesData.length; i++) {
+        const p = state.pagesData[i];
+        const topLines = p.lines.filter(l => l.yTop <= p.height * 0.34);
+        const inFrontZone = (p.pageNum <= frontZoneLimit) || !seenSubstantialProse;
+
+        if (stripFront && isTocPage(p, mode, inFrontZone)) {
+          continue;
+        }
+
+        // Track when we have entered real multi-paragraph body prose
+        const longProseOnPage = p.lines.filter(l => l.text.length >= 62 && !isTocLine(l.text)).length;
+        if (longProseOnPage >= 8) seenSubstantialProse = true;
+
+        if (stopBack && found.length > 0 && isBackMatterStart(topLines)) {
+          bookEndPage = p.pageNum - 1;
+          break;
+        }
+
+        let matched = null;
+        let matchedIdx = -1;
+        for (let li = 0; li < p.lines.length; li++) {
+          const line = p.lines[li];
+          const hit = matchChapterLine(line.text, mode);
+          if (!hit) continue;
+
+          const remainder = line.text.slice(hit.matchLen).replace(/^[\s:\-–—.]+/, '').trim();
+          const isStandaloneLabel = remainder.length === 0;
+          const isTopRegion = line.yTop <= p.height * 0.34;
+          const isLargerFont = line.avgSize >= state.bodyFontSize + 0.4;
+          const prevLine = li > 0 ? p.lines[li - 1] : null;
+          const gapAbove = prevLine ? (line.yTop - prevLine.yBottom) : 999;
+
+          if (!isTopRegion && !isStandaloneLabel) {
+            if (remainder.length > 42 || (!isLargerFont && gapAbove < 8)) continue;
+          }
+          if (remainder.length > 65 || /[؛؟!?]/.test(remainder)) continue;
+
+          matched = hit;
+          matchedIdx = li;
+          break;
+        }
+
+        if (matched && matchedIdx >= 0) {
+          found.push(buildChapterCandidateFromHit(p, matchedIdx, matched.number, matched.matchLen, false));
+        }
+      }
+
+      // Duplicate-chapter deduplication: if a chapter number was matched in front 15% AND again later, discard front TOC duplicate
+      if (stripFront && found.length >= 2) {
+        const seenNums = new Map();
+        for (const c of found) {
+          if (!seenNums.has(c.number)) seenNums.set(c.number, []);
+          seenNums.get(c.number).push(c);
+        }
+        const toDropIds = new Set();
+        for (const [, list] of seenNums.entries()) {
+          if (list.length >= 2 && list[0].startPage <= frontZoneLimit) {
+            for (let k = 0; k < list.length - 1; k++) {
+              if (list[k].startPage <= frontZoneLimit) toDropIds.add(list[k].id);
+            }
+          }
+        }
+        if (toDropIds.size > 0) {
+          for (let i = found.length - 1; i >= 0; i--) {
+            if (toDropIds.has(found[i].id)) found.splice(i, 1);
+          }
+        }
+      }
+
+      // PASS-2 AUTOMATIC GAP RECOVERY
+      const recoveredCount = runPass2GapRecovery(found);
+
+      // Fallback if zero chapters matched
+      if (!found.length && state.numPages > 0) {
+        found.push({
+          id: state.nextChapterUid++,
+          number: 1,
+          roman: 'I',
+          title: state.filename.replace(/\.pdf$/i, '') || 'Full Book',
+          startPage: 1,
+          endPage: state.numPages,
+          startHeaderY: 0,
+          hasBodyAboveStart: false,
+          startClipY: null,
+          endClipY: null,
+          selected: true,
+          recovered: false,
+          autoMeta: new Map(),
+          overrides: new Map(),
+        });
+      }
+
+      // Compute chapter end pages, shared mid-page clips & trim trailing Book Dividers
+      for (let i = 0; i < found.length; i++) {
+        const chap = found[i];
+        const nextChap = i + 1 < found.length ? found[i + 1] : null;
+        let end;
+
+        if (nextChap) {
+          if (nextChap.hasBodyAboveStart && nextChap.startPage > chap.startPage) {
+            end = nextChap.startPage;
+            chap.endClipY = Math.max(24, nextChap.startHeaderY - 6);
+          } else {
+            end = nextChap.startPage - 1;
+          }
+        } else {
+          end = bookEndPage;
+        }
+
+        if (end < chap.startPage) end = chap.startPage;
+
+        if (trimDividers && chap.endClipY === null) {
+          while (end > chap.startPage) {
+            const pData = state.pagesData[end - 1];
+            if (pData && isInterBookDividerPage(pData, mode)) {
+              end--;
+            } else {
+              break;
+            }
+          }
+        }
+        chap.endPage = end;
+      }
+
+      if (!stripFront && found.length > 0 && found[0].startPage > 1) {
+        found[0].startPage = 1;
+        found[0].startClipY = null;
+      }
+
+      for (const chap of found) {
+        analyzeChapterPages(chap);
+      }
+
+      state.chapters = found;
+      if (state.chapters.length > 0) {
+        state.selectedChapterId = state.chapters[0].id;
+        state.inspectorPageNum = state.chapters[0].startPage;
+      } else {
+        state.selectedChapterId = null;
+      }
+
+      renderWorkspace();
+
+      if (recoveredCount > 0) {
+        showToast(`Pass-2 Gap Recovery automatically recovered ${recoveredCount} missing chapter${recoveredCount === 1 ? '' : 's'}!`, 'success');
+      }
+    }
+
+    // =========================================================================
+    // MANUAL CHAPTER SPLITTING, INSERTION, MERGING & RENUMBERING
+    // =========================================================================
+    function suggestHeadingFromPage(pageNum) {
+      const pData = state.pagesData[pageNum - 1];
+      if (!pData || !pData.lines.length) return { title: '', headerY: null };
+      const mode = els.selectPattern.value;
+      for (let li = 0; li < pData.lines.length; li++) {
+        const l = pData.lines[li];
+        const hit = matchChapterLine(l.text, mode);
+        if (hit) {
+          const title = extractChapterTitle(pData, li, hit.matchLen);
+          return { title: title || l.text.trim(), headerY: l.yTop };
+        }
+      }
+      // Otherwise pick first short non-page-number line
+      for (const l of pData.lines) {
+        if (isIsolatedPageNumber(l, pData.height)) continue;
+        if (l.text.length >= 3 && l.text.length <= 55) {
+          return { title: l.text.trim(), headerY: l.yTop };
+        }
+      }
+      return { title: '', headerY: null };
+    }
+
+    function openSplitModal() {
+      const chap = getSelectedChapter();
+      const pNum = state.inspectorPageNum;
+      if (!pNum || pNum < 1 || pNum > state.numPages) return;
+
+      // Determine suggested chapter number (check if current chapter precedes a gap)
+      let suggestedNum = 1;
+      if (chap) {
+        const idx = state.chapters.findIndex(c => c.id === chap.id);
+        const nextChap = idx >= 0 && idx + 1 < state.chapters.length ? state.chapters[idx + 1] : null;
+        if (nextChap && nextChap.number > chap.number + 1) {
+          suggestedNum = chap.number + 1;
+        } else {
+          suggestedNum = chap.number + 1;
+        }
+      } else {
+        suggestedNum = state.chapters.length + 1;
+      }
+
+      const { title } = suggestHeadingFromPage(pNum);
+      els.splitModalTitle.textContent = `Split Chapter at PDF Page ${pNum}`;
+      els.splitPageInput.max = String(state.numPages);
+      els.splitPageInput.value = String(pNum);
+      els.splitNumInput.value = String(suggestedNum);
+      els.splitTitleInput.value = title || (state.isRtl ? `فصل ${asciiToPersianDigits(suggestedNum)}` : `Chapter ${suggestedNum}`);
+      els.splitTitleInput.dir = state.isRtl ? 'rtl' : 'ltr';
+
+      // Default to full-page split unless splitting on the exact startPage of current chapter
+      const radios = document.querySelectorAll('input[name="splitMode"]');
+      const defaultMid = chap && pNum === chap.startPage;
+      radios.forEach(r => { r.checked = (r.value === (defaultMid ? 'mid' : 'full')); });
+
+      els.splitModal.classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function confirmSplitChapter() {
+      const pNum = Math.max(1, Math.min(state.numPages, parseInt(els.splitPageInput.value, 10) || state.inspectorPageNum));
+      const newNum = Math.max(1, parseInt(els.splitNumInput.value, 10) || 1);
+      const newTitle = els.splitTitleInput.value.trim() || (state.isRtl ? `فصل ${asciiToPersianDigits(newNum)}` : `Chapter ${newNum}`);
+      const splitMode = document.querySelector('input[name="splitMode"]:checked')?.value || 'full';
+
+      // Find the chapter that currently owns pNum
+      let owner = getSelectedChapter();
+      if (!owner || pNum < owner.startPage || pNum > owner.endPage) {
+        owner = state.chapters.find(c => pNum >= c.startPage && pNum <= c.endPage) || null;
+      }
+
+      const pData = state.pagesData[pNum - 1];
+      const pageH = pData ? pData.height : 720;
+
+      if (!owner) {
+        // Page is outside existing chapters -> insert a new chapter starting here
+        const nextChap = state.chapters.find(c => c.startPage > pNum);
+        const endP = nextChap ? Math.max(pNum, nextChap.startPage - 1) : state.numPages;
+        const created = {
+          id: state.nextChapterUid++,
+          number: newNum,
+          roman: intToRoman(newNum),
+          title: newTitle,
+          startPage: pNum,
+          endPage: endP,
+          startClipY: null,
+          endClipY: null,
+          selected: true,
+          recovered: false,
+          autoMeta: new Map(),
+          overrides: new Map(),
+        };
+        analyzeChapterPages(created);
+        state.chapters.push(created);
+        sortChaptersChronologically();
+        state.selectedChapterId = created.id;
+        state.inspectorPageNum = pNum;
+        els.splitModal.classList.add('hidden');
+        renderWorkspace();
+        showToast(`Created Chapter ${newNum} (pp. ${pNum}–${endP})`, 'success');
+        return;
+      }
+
+      const origEnd = owner.endPage;
+      const origEndClipY = owner.endClipY;
+
+      let newStartClipY = null;
+      if (splitMode === 'mid') {
+        const { headerY } = suggestHeadingFromPage(pNum);
+        const clipY = (headerY && headerY > pageH * 0.14 && headerY < pageH * 0.88)
+          ? Math.max(24, headerY - 6)
+          : Math.round(pageH * 0.45);
+        owner.endPage = pNum;
+        owner.endClipY = clipY;
+        newStartClipY = clipY;
+      } else {
+        if (pNum <= owner.startPage) {
+          showToast('Cannot full-page split on the very first page of a chapter — use "Start mid-page" instead.', 'warn');
+          return;
+        }
+        owner.endPage = pNum - 1;
+        owner.endClipY = null;
+      }
+
+      const created = {
+        id: state.nextChapterUid++,
+        number: newNum,
+        roman: intToRoman(newNum),
+        title: newTitle,
+        startPage: pNum,
+        endPage: origEnd,
+        startClipY: newStartClipY,
+        endClipY: origEndClipY,
+        selected: true,
+        recovered: false,
+        autoMeta: new Map(),
+        overrides: new Map(),
+      };
+
+      analyzeChapterPages(owner);
+      analyzeChapterPages(created);
+      state.chapters.push(created);
+      sortChaptersChronologically();
+      state.selectedChapterId = created.id;
+      state.inspectorPageNum = pNum;
+      els.splitModal.classList.add('hidden');
+      renderWorkspace();
+      showToast(`Split into Chapter ${newNum} at PDF p.${pNum}`, 'success');
+    }
+
+    function openInsertModal(prefill = {}) {
+      const nextNum = prefill.number || (state.chapters.length ? Math.max(...state.chapters.map(c => c.number)) + 1 : 1);
+      const startP = prefill.startPage || state.inspectorPageNum || 1;
+      const endP = prefill.endPage || Math.min(state.numPages, startP + 10);
+
+      els.insertNumInput.value = String(nextNum);
+      els.insertStartInput.max = String(state.numPages);
+      els.insertEndInput.max = String(state.numPages);
+      els.insertStartInput.value = String(startP);
+      els.insertEndInput.value = String(endP);
+      els.insertTitleInput.value = prefill.title || (state.isRtl ? `فصل ${asciiToPersianDigits(nextNum)}` : `Chapter ${nextNum}`);
+      els.insertTitleInput.dir = state.isRtl ? 'rtl' : 'ltr';
+      els.insertAutoTrim.checked = true;
+      els.insertModal.classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function confirmInsertChapter() {
+      const num = Math.max(1, parseInt(els.insertNumInput.value, 10) || 1);
+      const startP = Math.max(1, Math.min(state.numPages, parseInt(els.insertStartInput.value, 10) || 1));
+      const endP = Math.max(startP, Math.min(state.numPages, parseInt(els.insertEndInput.value, 10) || startP));
+      const title = els.insertTitleInput.value.trim() || (state.isRtl ? `فصل ${asciiToPersianDigits(num)}` : `Chapter ${num}`);
+      const autoTrim = els.insertAutoTrim.checked;
+
+      if (autoTrim) {
+        const updated = [];
+        for (const c of state.chapters) {
+          // No overlap
+          if (c.endPage < startP || c.startPage > endP) {
+            updated.push(c);
+            continue;
+          }
+          // Completely covered by inserted range -> drop old
+          if (c.startPage >= startP && c.endPage <= endP) {
+            continue;
+          }
+          // Existing chapter strictly wraps inserted range -> split into left + right pieces
+          if (c.startPage < startP && c.endPage > endP) {
+            const rightPart = {
+              id: state.nextChapterUid++,
+              number: c.number + 1,
+              roman: intToRoman(c.number + 1),
+              title: `${c.title} (cont.)`,
+              startPage: endP + 1,
+              endPage: c.endPage,
+              startClipY: null,
+              endClipY: c.endClipY,
+              selected: c.selected,
+              recovered: false,
+              autoMeta: new Map(),
+              overrides: new Map(),
+            };
+            c.endPage = startP - 1;
+            c.endClipY = null;
+            analyzeChapterPages(c);
+            analyzeChapterPages(rightPart);
+            updated.push(c, rightPart);
+            continue;
+          }
+          // Overlaps tail of existing chapter -> trim existing end
+          if (c.startPage < startP && c.endPage >= startP) {
+            c.endPage = startP - 1;
+            c.endClipY = null;
+            analyzeChapterPages(c);
+            updated.push(c);
+            continue;
+          }
+          // Overlaps start of existing chapter -> push existing start forward
+          if (c.startPage <= endP && c.endPage > endP) {
+            c.startPage = endP + 1;
+            c.startClipY = null;
+            analyzeChapterPages(c);
+            updated.push(c);
+          }
+        }
+        state.chapters = updated;
+      }
+
+      const created = {
+        id: state.nextChapterUid++,
+        number: num,
+        roman: intToRoman(num),
+        title,
+        startPage: startP,
+        endPage: endP,
+        startClipY: null,
+        endClipY: null,
+        selected: true,
+        recovered: false,
+        autoMeta: new Map(),
+        overrides: new Map(),
+      };
+      analyzeChapterPages(created);
+      state.chapters.push(created);
+      sortChaptersChronologically();
+      state.selectedChapterId = created.id;
+      state.inspectorPageNum = startP;
+      els.insertModal.classList.add('hidden');
+      renderWorkspace();
+      showToast(`Inserted Chapter ${num} (pp. ${startP}–${endP})`, 'success');
+    }
+
+    function mergeChapterIntoPrevious(chapId) {
+      const idx = state.chapters.findIndex(c => c.id === chapId);
+      if (idx <= 0) return;
+      const prev = state.chapters[idx - 1];
+      const cur = state.chapters[idx];
+      prev.endPage = Math.max(prev.endPage, cur.endPage);
+      prev.endClipY = cur.endClipY;
+      analyzeChapterPages(prev);
+      state.chapters.splice(idx, 1);
+      state.selectedChapterId = prev.id;
+      state.inspectorPageNum = Math.max(prev.startPage, Math.min(prev.endPage, state.inspectorPageNum));
+      renderWorkspace();
+      showToast(`Merged into Chapter ${prev.number}`, 'info');
+    }
+
+    function jumpToAnyPdfPage(targetPage) {
+      const p = Math.max(1, Math.min(state.numPages, parseInt(targetPage, 10) || 1));
+      const owner = state.chapters.find(c => p >= c.startPage && p <= c.endPage);
+      if (owner) {
+        state.selectedChapterId = owner.id;
+      } else {
+        state.selectedChapterId = null;
+      }
+      state.inspectorPageNum = p;
+      els.inputJumpPage.value = String(p);
+      renderWorkspace();
+    }
+
+    // =========================================================================
+    // CLEAN TEXT EXTRACTION
+    // =========================================================================
+    function extractCleanPageText(chap, pageNum) {
+      const pData = state.pagesData[pageNum - 1];
+      if (!pData) return '';
+      const meta = chap ? getEffectivePageMeta(chap, pageNum) : { status: 'clean', cutY: null, startClipY: null, endClipY: null };
+      if (meta.status === 'dropped') return '';
+
+      const topBound = meta.startClipY !== null ? meta.startClipY : -Infinity;
+      let bottomBound = Infinity;
+      if (meta.endClipY !== null) bottomBound = Math.min(bottomBound, meta.endClipY);
+      if (meta.status === 'partial' && meta.cutY !== null) bottomBound = Math.min(bottomBound, meta.cutY);
+      const stripSuper = els.chkInlineSuper.checked;
+
+      const keptLines = [];
+      for (const l of pData.lines) {
+        if (isIsolatedPageNumber(l, pData.height)) continue;
+        if (l.yBottom <= topBound) continue;
+        if (l.yTop >= bottomBound) continue;
+        const text = assembleLineText(l.spans, l.isRtl, stripSuper, state.bodyFontSize);
+        if (text) keptLines.push({ ...l, cleanText: text });
+      }
+
+      if (!keptLines.length) return '';
+
+      let out = '';
+      for (let i = 0; i < keptLines.length; i++) {
+        const cur = keptLines[i];
+        const prev = i > 0 ? keptLines[i - 1] : null;
+        if (!prev) {
+          out += cur.cleanText;
+        } else {
+          const vGap = cur.yTop - prev.yBottom;
+          const isNewPara = vGap > Math.max(6, state.bodyFontSize * 0.65);
+          const isHyphenJoin = !state.isRtl && /-$/.test(prev.cleanText) && /^[a-z]/.test(cur.cleanText);
+          if (isNewPara) out += '\n\n' + cur.cleanText;
+          else if (isHyphenJoin) out = out.slice(0, -1) + cur.cleanText;
+          else out += '\n' + cur.cleanText;
+        }
+      }
+      return out.trim();
+    }
+
+    function extractCleanChapterText(chap) {
+      const parts = [];
+      for (let p = chap.startPage; p <= chap.endPage; p++) {
+        const txt = extractCleanPageText(chap, p);
+        if (txt) parts.push(txt);
+      }
+      return parts.join('\n\n');
+    }
+
+    // =========================================================================
+    // WORKSPACE & INSPECTOR RENDERING
+    // =========================================================================
+    function computeStats() {
+      let keptPages = 0;
+      let maskedOrDropped = 0;
+      let totalSelected = 0;
+      for (const chap of state.chapters) {
+        if (chap.selected) totalSelected++;
+        for (let p = chap.startPage; p <= chap.endPage; p++) {
+          const meta = getEffectivePageMeta(chap, p);
+          if (meta.status === 'dropped') maskedOrDropped++;
+          else {
+            keptPages++;
+            if (meta.status === 'partial') maskedOrDropped++;
+          }
+        }
+      }
+      const frontStripped = state.chapters.length ? Math.max(0, state.chapters[0].startPage - 1) : 0;
+      const lastChapEnd = state.chapters.length ? state.chapters[state.chapters.length - 1].endPage : 0;
+      const backStripped = Math.max(0, state.numPages - lastChapEnd);
+
+      els.statChapters.textContent = String(state.chapters.length);
+      els.statCleanPages.textContent = String(keptPages);
+      els.statStrippedPages.textContent = String(frontStripped + backStripped + maskedOrDropped);
+      els.metaFilename.textContent = state.filename;
+      els.metaPages.textContent = `${state.numPages} pages`;
+      els.metaFont.textContent = `Body: ${state.bodyFontSize.toFixed(1)}pt`;
+      els.metaChapters.textContent = `${state.chapters.length} chapters`;
+      els.btnExportZipLabel.textContent = `Download ${totalSelected} Chapter${totalSelected === 1 ? '' : 's'} (.zip)`;
+      els.btnExportZip.disabled = totalSelected === 0;
+      updateDeltaLabel();
+      updateTemplatePreview();
+    }
+
+    function renderChapterList() {
+      els.chapterList.innerHTML = '';
+
+      for (let idx = 0; idx < state.chapters.length; idx++) {
+        const chap = state.chapters[idx];
+        const prevChap = idx > 0 ? state.chapters[idx - 1] : null;
+
+        // Render Missing Gap Alert Chip between chapters if a numbering gap exists
+        if (prevChap && chap.number > prevChap.number + 1) {
+          const missingStart = prevChap.number + 1;
+          const missingEnd = chap.number - 1;
+          const missingLabel = missingStart === missingEnd ? `Ch. ${missingStart}` : `Ch. ${missingStart}–${missingEnd}`;
+          const gapChip = document.createElement('div');
+          gapChip.className = 'rounded-xl px-2.5 py-2 bg-amber-50 border border-amber-200 flex items-center justify-between gap-2 text-[11px]';
+          gapChip.innerHTML = `
+            <div class="min-w-0 text-amber-900">
+              <span class="font-semibold">⚠ ${missingLabel} missing</span>
+              <span class="block text-[10px] text-amber-700">Check PDF pp. ${prevChap.startPage}–${chap.startPage}</span>
+            </div>
+            <button type="button" class="btn-inspect-gap shrink-0 px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-semibold transition-colors">Inspect</button>
+          `;
+          gapChip.querySelector('.btn-inspect-gap').addEventListener('click', () => {
+            const midPage = Math.floor((prevChap.startPage + chap.startPage) / 2);
+            jumpToAnyPdfPage(midPage);
+            showToast(`Jumped to PDF p.${midPage} — use "Split Here" when you find ${missingLabel}`, 'info');
+          });
+          els.chapterList.appendChild(gapChip);
+        }
+
+        const isActive = chap.id === state.selectedChapterId;
+        let partialCount = 0;
+        let droppedCount = 0;
+        let poemCount = 0;
+        for (let p = chap.startPage; p <= chap.endPage; p++) {
+          const m = getEffectivePageMeta(chap, p);
+          if (m.status === 'partial') partialCount++;
+          if (m.status === 'dropped') droppedCount++;
+          if (m.poemPreserved) poemCount++;
+        }
+        const totalP = Math.max(1, chap.endPage - chap.startPage + 1);
+        const rtlAttr = state.isRtl ? 'dir="rtl"' : 'dir="ltr"';
+        const titleFont = state.isRtl ? 'font-persian text-right' : '';
+
+        const card = document.createElement('div');
+        card.className = `rounded-xl p-2.5 border transition-all cursor-pointer ${
+          isActive
+            ? 'bg-indigo-50/70 border-indigo-300 shadow-xs'
+            : 'bg-white border-stone-200/80 hover:border-stone-300 hover:bg-stone-50/60'
+        }`;
+
+        card.innerHTML = `
+          <div class="flex items-start gap-2">
+            <input type="checkbox" class="chap-chk mt-1 rounded border-stone-300 text-indigo-600 focus:ring-indigo-500" ${chap.selected ? 'checked' : ''} />
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center justify-between gap-1">
+                <div class="flex items-center gap-1">
+                  <span class="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-stone-100 text-stone-700">Ch. ${chap.number}</span>
+                  ${chap.recovered ? `<span class="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Auto-Recovered</span>` : ''}
+                </div>
+                <div class="flex items-center gap-0.5">
+                  ${idx > 0 ? `<button type="button" class="chap-merge p-0.5 rounded text-stone-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors" title="Merge into previous chapter"><i data-lucide="merge" class="w-3.5 h-3.5"></i></button>` : ''}
+                  <button type="button" class="chap-del p-0.5 rounded text-stone-400 hover:text-red-600 hover:bg-red-50 transition-colors" title="Remove chapter"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                </div>
+              </div>
+              <input type="text" value="${escapeHtml(chap.title)}" ${rtlAttr} class="chap-title w-full text-xs font-semibold text-stone-900 bg-transparent border border-transparent hover:border-stone-200 focus:border-indigo-400 focus:bg-white rounded px-1 py-0.5 mt-1 focus:outline-none ${titleFont}" />
+              <div class="flex items-center gap-1.5 mt-1 text-[11px] text-stone-600">
+                <span>pp.</span>
+                <input type="number" min="1" max="${state.numPages}" value="${chap.startPage}" class="chap-start w-12 px-1 py-0.5 rounded border border-stone-300 bg-white text-[11px] font-mono text-center" />
+                <span>–</span>
+                <input type="number" min="1" max="${state.numPages}" value="${chap.endPage}" class="chap-end w-12 px-1 py-0.5 rounded border border-stone-300 bg-white text-[11px] font-mono text-center" />
+                <span class="text-[10px] text-stone-400 ml-auto">${totalP}p</span>
+              </div>
+              <div class="flex items-center gap-1 flex-wrap mt-1.5">
+                ${partialCount ? `<span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200">${partialCount} masked</span>` : ''}
+                ${droppedCount ? `<span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-orange-50 text-orange-700 border border-orange-200">${droppedCount} dropped</span>` : ''}
+                ${poemCount ? `<span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200">${poemCount} poem safe</span>` : ''}
+                ${(chap.startClipY || chap.endClipY) ? `<span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">shared p.</span>` : ''}
+              </div>
+            </div>
+          </div>
+        `;
+
+        card.addEventListener('click', (e) => {
+          if (e.target.closest('input, button')) return;
+          state.selectedChapterId = chap.id;
+          state.inspectorPageNum = chap.startPage;
+          renderWorkspace();
+        });
+
+        card.querySelector('.chap-chk').addEventListener('change', (e) => {
+          chap.selected = e.target.checked;
+          computeStats();
+        });
+
+        card.querySelector('.chap-title').addEventListener('change', (e) => {
+          chap.title = e.target.value.trim() || chap.title;
+          if (state.selectedChapterId === chap.id) renderInspector();
+        });
+
+        const mergeBtn = card.querySelector('.chap-merge');
+        if (mergeBtn) {
+          mergeBtn.addEventListener('click', () => mergeChapterIntoPrevious(chap.id));
+        }
+
+        card.querySelector('.chap-del').addEventListener('click', () => {
+          state.chapters = state.chapters.filter(c => c.id !== chap.id);
+          if (state.selectedChapterId === chap.id) {
+            state.selectedChapterId = state.chapters[0]?.id || null;
+            state.inspectorPageNum = state.chapters[0]?.startPage || 1;
+          }
+          renderWorkspace();
+        });
+
+        const startInp = card.querySelector('.chap-start');
+        const endInp = card.querySelector('.chap-end');
+        const onRangeChange = () => {
+          const ns = Math.max(1, Math.min(state.numPages, parseInt(startInp.value, 10) || 1));
+          const ne = Math.max(ns, Math.min(state.numPages, parseInt(endInp.value, 10) || ns));
+          chap.startPage = ns;
+          chap.endPage = ne;
+          analyzeChapterPages(chap);
+          sortChaptersChronologically();
+          if (state.selectedChapterId === chap.id) {
+            state.inspectorPageNum = Math.max(ns, Math.min(ne, state.inspectorPageNum));
+          }
+          renderWorkspace();
+        };
+        startInp.addEventListener('change', onRangeChange);
+        endInp.addEventListener('change', onRangeChange);
+
+        els.chapterList.appendChild(card);
+      }
+
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderWorkspace() {
+      computeStats();
+      renderChapterList();
+      renderInspector();
+    }
+
+    async function renderInspector() {
+      const chap = getSelectedChapter();
+      const pNum = Math.max(1, Math.min(state.numPages || 1, state.inspectorPageNum || 1));
+      state.inspectorPageNum = pNum;
+      els.inputJumpPage.value = String(pNum);
+
+      if (!state.pdfJsDoc) {
+        els.canvasWrapper.classList.add('hidden');
+        els.visualEmptyState.classList.remove('hidden');
+        return;
+      }
+
+      if (chap) {
+        state.inspectorPageNum = Math.max(chap.startPage, Math.min(chap.endPage, pNum));
+        const cp = state.inspectorPageNum;
+        els.inputJumpPage.value = String(cp);
+        els.inspectorTitle.textContent = `Chapter ${chap.number}: ${chap.title}`;
+        els.inspectorTitle.dir = state.isRtl ? 'rtl' : 'ltr';
+        els.inspectorSub.textContent = `Output: ${formatChapterFilename(chap)} • PDF pp. ${chap.startPage}–${chap.endPage}`;
+
+        els.selectInspectorPage.innerHTML = '';
+        for (let p = chap.startPage; p <= chap.endPage; p++) {
+          const m = getEffectivePageMeta(chap, p);
+          const relIdx = p - chap.startPage + 1;
+          let tag = 'Clean';
+          if (m.status === 'dropped') tag = 'Dropped: Footnotes Only';
+          else if (m.status === 'partial') tag = 'Footnotes Masked';
+          else if (m.poemPreserved) tag = 'Poem / Quote Preserved';
+          if (m.isOverride) tag += ' (Manual)';
+          const opt = document.createElement('option');
+          opt.value = String(p);
+          opt.textContent = `Page ${relIdx} (PDF p.${p}) — ${tag}`;
+          if (p === cp) opt.selected = true;
+          els.selectInspectorPage.appendChild(opt);
+        }
+
+        els.btnPageFirst.disabled = cp <= chap.startPage;
+        els.btnPagePrev.disabled = cp <= chap.startPage;
+        els.btnPageNext.disabled = cp >= chap.endPage;
+        els.btnPageLast.disabled = cp >= chap.endPage;
+
+        const meta = getEffectivePageMeta(chap, cp);
+        els.unassignedBanner.classList.add('hidden');
+        els.overrideBtnGroup.classList.remove('hidden');
+        els.pageStatusBadge.classList.remove('hidden');
+        els.btnResetOverride.classList.toggle('hidden', !meta.isOverride);
+
+        if (meta.status === 'dropped') {
+          els.pageStatusBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-red-50 text-red-700 border border-red-200';
+          els.pageStatusBadge.textContent = meta.isOverride ? 'Dropped (Manual)' : 'Dropped (Footnotes Only)';
+        } else if (meta.status === 'partial') {
+          els.pageStatusBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200';
+          els.pageStatusBadge.textContent = meta.isOverride ? 'Partial Mask (Manual)' : 'Partial Mask (Body Kept)';
+        } else if (meta.poemPreserved) {
+          els.pageStatusBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-violet-50 text-violet-700 border border-violet-200';
+          els.pageStatusBadge.textContent = 'Poem / Quote Preserved';
+        } else {
+          els.pageStatusBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200';
+          els.pageStatusBadge.textContent = meta.isOverride ? 'Keep All (Manual)' : 'Clean Page';
+        }
+
+        const modeButtons = [
+          [els.btnModeAuto, !meta.isOverride],
+          [els.btnModeKeep, meta.isOverride && meta.status === 'clean'],
+          [els.btnModePartial, meta.isOverride && meta.status === 'partial'],
+          [els.btnModeDrop, meta.isOverride && meta.status === 'dropped'],
+        ];
+        for (const [btn, active] of modeButtons) {
+          btn.className = active
+            ? 'px-2 py-1 rounded-md text-[11px] font-semibold bg-indigo-600 text-white shadow-xs transition-colors'
+            : 'px-2 py-1 rounded-md text-[11px] font-medium text-stone-700 hover:bg-stone-100 transition-colors';
+        }
+      } else {
+        // Previewing an unassigned front/back matter PDF page
+        els.inspectorTitle.textContent = `PDF Page ${pNum} (Outside Chapters)`;
+        els.inspectorSub.textContent = 'Use "Split Here" to start a chapter on this page';
+        els.selectInspectorPage.innerHTML = `<option value="${pNum}">PDF Page ${pNum} (Unassigned)</option>`;
+        els.btnPageFirst.disabled = pNum <= 1;
+        els.btnPagePrev.disabled = pNum <= 1;
+        els.btnPageNext.disabled = pNum >= state.numPages;
+        els.btnPageLast.disabled = pNum >= state.numPages;
+        els.pageStatusBadge.classList.add('hidden');
+        els.unassignedBanner.classList.remove('hidden');
+        els.overrideBtnGroup.classList.add('hidden');
+        els.btnResetOverride.classList.add('hidden');
+      }
+
+      const isVisual = state.inspectorTab === 'visual';
+      els.visualPreviewPane.classList.toggle('hidden', !isVisual);
+      els.visualPreviewPane.classList.toggle('flex', isVisual);
+      els.textPreviewPane.classList.toggle('hidden', isVisual);
+      els.textPreviewPane.classList.toggle('flex', !isVisual);
+
+      els.tabVisual.className = isVisual
+        ? 'px-2.5 py-1 rounded-md text-xs font-medium bg-white text-stone-900 shadow-sm transition-all'
+        : 'px-2.5 py-1 rounded-md text-xs font-medium text-stone-600 hover:text-stone-900 transition-all';
+      els.tabText.className = !isVisual
+        ? 'px-2.5 py-1 rounded-md text-xs font-medium bg-white text-stone-900 shadow-sm transition-all'
+        : 'px-2.5 py-1 rounded-md text-xs font-medium text-stone-600 hover:text-stone-900 transition-all';
+
+      if (!isVisual) {
+        els.cleanTextOutput.dir = state.isRtl ? 'rtl' : 'ltr';
+        els.cleanTextOutput.className = `flex-1 p-5 text-xs sm:text-[13px] leading-relaxed text-stone-800 whitespace-pre-wrap overflow-y-auto ${
+          state.isRtl ? 'font-persian text-right' : 'font-serif text-left'
+        }`;
+        const content = (state.textScope === 'page' || !chap)
+          ? extractCleanPageText(chap, state.inspectorPageNum)
+          : extractCleanChapterText(chap);
+        els.cleanTextOutput.textContent = content || '(No extractable text on this page.)';
+        return;
+      }
+
+      els.visualEmptyState.classList.add('hidden');
+      els.canvasWrapper.classList.remove('hidden');
+
+      try {
+        if (state.renderTask) {
+          try { state.renderTask.cancel(); } catch (_) {}
+          state.renderTask = null;
+        }
+
+        const page = await state.pdfJsDoc.getPage(state.inspectorPageNum);
+        const baseViewport = page.getViewport({ scale: 1.0 });
+        const containerW = Math.max(320, els.visualPreviewPane.clientWidth - 40);
+        const fitScale = Math.min(1.4, containerW / baseViewport.width);
+        const finalScale = fitScale * state.zoom;
+        state.renderScale = finalScale;
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const renderViewport = page.getViewport({ scale: finalScale * dpr });
+        const cssWidth = Math.round(baseViewport.width * finalScale);
+        const cssHeight = Math.round(baseViewport.height * finalScale);
+
+        els.previewCanvas.width = Math.round(renderViewport.width);
+        els.previewCanvas.height = Math.round(renderViewport.height);
+        els.previewCanvas.style.width = `${cssWidth}px`;
+        els.previewCanvas.style.height = `${cssHeight}px`;
+        els.canvasWrapper.style.width = `${cssWidth}px`;
+        els.canvasWrapper.style.height = `${cssHeight}px`;
+
+        const ctx = els.previewCanvas.getContext('2d');
+        const task = page.render({ canvasContext: ctx, viewport: renderViewport });
+        state.renderTask = task;
+        await task.promise;
+        state.renderTask = null;
+
+        updateOverlayVisuals(chap, state.inspectorPageNum, baseViewport.height);
+      } catch (err) {
+        if (err && err.name !== 'RenderingCancelledException') {
+          console.error('Preview render error:', err);
+        }
+      }
+    }
+
+    function updateOverlayVisuals(chap, pNum, pageHeightPdf) {
+      if (!chap) {
+        els.topClipOverlay.classList.add('hidden');
+        els.topClipHandle.classList.add('hidden');
+        els.bottomClipOverlay.classList.add('hidden');
+        els.bottomClipHandle.classList.add('hidden');
+        els.redactionOverlay.classList.add('hidden');
+        els.cutlineHandle.classList.add('hidden');
+        els.droppedOverlay.classList.add('hidden');
+        return;
+      }
+
+      const meta = getEffectivePageMeta(chap, pNum);
+
+      // Amber Top Clip (shared chapter start page)
+      if (meta.status !== 'dropped' && meta.startClipY !== null && meta.startClipY > 8) {
+        const clampedTop = Math.max(8, Math.min(pageHeightPdf - 24, meta.startClipY));
+        const topPx = clampedTop * state.renderScale;
+        els.topClipOverlay.classList.remove('hidden');
+        els.topClipOverlay.style.height = `${topPx}px`;
+        els.topClipHandle.classList.remove('hidden');
+        els.topClipHandle.style.top = `${topPx}px`;
+      } else {
+        els.topClipOverlay.classList.add('hidden');
+        els.topClipHandle.classList.add('hidden');
+      }
+
+      // Amber Bottom Clip (shared chapter end page)
+      if (meta.status !== 'dropped' && meta.endClipY !== null && meta.endClipY > 8) {
+        const clampedBot = Math.max(24, Math.min(pageHeightPdf - 8, meta.endClipY));
+        const botTopPx = clampedBot * state.renderScale;
+        els.bottomClipOverlay.classList.remove('hidden');
+        els.bottomClipOverlay.style.top = `${botTopPx}px`;
+        els.bottomClipHandle.classList.remove('hidden');
+        els.bottomClipHandle.style.top = `${botTopPx}px`;
+      } else {
+        els.bottomClipOverlay.classList.add('hidden');
+        els.bottomClipHandle.classList.add('hidden');
+      }
+
+      // Red Footnote Mask / Dropped Page
+      if (meta.status === 'dropped') {
+        els.droppedOverlay.classList.remove('hidden');
+        els.redactionOverlay.classList.add('hidden');
+        els.cutlineHandle.classList.add('hidden');
+      } else if (meta.status === 'partial' && meta.cutY !== null) {
+        const clampedY = Math.max(12, Math.min(pageHeightPdf - 12, meta.cutY));
+        const topPx = clampedY * state.renderScale;
+        els.droppedOverlay.classList.add('hidden');
+        els.redactionOverlay.classList.remove('hidden');
+        els.redactionOverlay.style.top = `${topPx}px`;
+        els.cutlineHandle.classList.remove('hidden');
+        els.cutlineHandle.style.top = `${topPx}px`;
+      } else {
+        els.droppedOverlay.classList.add('hidden');
+        els.redactionOverlay.classList.add('hidden');
+        els.cutlineHandle.classList.add('hidden');
+      }
+    }
+
+    // =========================================================================
+    // DRAGGABLE HANDLES (RED FOOTNOTE CUT-LINE + AMBER CHAPTER SPLIT LINES)
+    // =========================================================================
+    (function setupDraggableHandles() {
+      const bindDrag = (handleEl, onMoveY) => {
+        let dragging = false;
+        handleEl.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          dragging = true;
+          handleEl.setPointerCapture(e.pointerId);
+        });
+        handleEl.addEventListener('pointermove', (e) => {
+          if (!dragging) return;
+          const chap = getSelectedChapter();
+          if (!chap) return;
+          const pData = state.pagesData[state.inspectorPageNum - 1];
+          if (!pData) return;
+          const rect = els.canvasWrapper.getBoundingClientRect();
+          const relPx = Math.max(8, Math.min(rect.height - 8, e.clientY - rect.top));
+          const newY = relPx / state.renderScale;
+          onMoveY(chap, newY, pData.height);
+          updateOverlayVisuals(chap, state.inspectorPageNum, pData.height);
+        });
+        const stop = (e) => {
+          if (!dragging) return;
+          dragging = false;
+          try { handleEl.releasePointerCapture(e.pointerId); } catch (_) {}
+          renderWorkspace();
+        };
+        handleEl.addEventListener('pointerup', stop);
+        handleEl.addEventListener('pointercancel', stop);
+      };
+
+      // Red footnote cut-line
+      bindDrag(els.cutlineHandle, (chap, newY) => {
+        chap.overrides.set(state.inspectorPageNum, {
+          status: 'partial',
+          cutY: newY,
+          poemPreserved: false,
+          reason: 'Adjusted via cut-line'
+        });
+      });
+
+      // Amber top chapter start split
+      bindDrag(els.topClipHandle, (chap, newY) => {
+        chap.startClipY = newY;
+      });
+
+      // Amber bottom chapter end split
+      bindDrag(els.bottomClipHandle, (chap, newY) => {
+        chap.endClipY = newY;
+      });
+    })();
+
+    // =========================================================================
+    // PDF LOADING & ASYNC CHUNKED SCANNING
+    // =========================================================================
+    async function processPdfBytes(pdfBytes, filename, syntheticPages = null) {
+      state.scanCancelled = false;
+      state.filename = filename;
+      state.pdfBytes = new Uint8Array(pdfBytes);
+      state.pagesData = [];
+      state.chapters = [];
+      state.selectedChapterId = null;
+      state.userEditedTemplate = false;
+
+      setView('scanning');
+      els.scanTitle.textContent = `Scanning "${filename}"…`;
+      els.scanSubtitle.textContent = 'Loading PDF document…';
+      els.scanProgressBar.style.width = '2%';
+
+      try {
+        // Clone bytes so PDF.js worker never detaches state.pdfBytes
+        const loadingTask = pdfjsLib.getDocument({ data: state.pdfBytes.slice(0) });
+        const pdfDoc = await loadingTask.promise;
+        state.pdfJsDoc = pdfDoc;
+        state.numPages = pdfDoc.numPages;
+
+        if (syntheticPages && syntheticPages.length === pdfDoc.numPages) {
+          state.pagesData = syntheticPages;
+          els.scanProgressBar.style.width = '100%';
+          els.scanSubtitle.textContent = `Analyzed ${pdfDoc.numPages} of ${pdfDoc.numPages} pages`;
+        } else {
+          const CHUNK = 8;
+          for (let p = 1; p <= pdfDoc.numPages; p++) {
+            if (state.scanCancelled) {
+              setView('upload');
+              showToast('Scan cancelled', 'info');
+              return;
+            }
+            const page = await pdfDoc.getPage(p);
+            const pageData = await extractPageStructure(page, p);
+            state.pagesData.push(pageData);
+
+            if (p % CHUNK === 0 || p === pdfDoc.numPages) {
+              const pct = Math.round((p / pdfDoc.numPages) * 100);
+              els.scanProgressBar.style.width = `${pct}%`;
+              els.scanSubtitle.textContent = `Reading page ${p} of ${pdfDoc.numPages} (${pct}%)`;
+              await new Promise(r => setTimeout(r, 0));
+            }
+          }
+        }
+
+        runAnalysisRules();
+        setView('workspace');
+        showToast(`Detected ${state.chapters.length} chapter${state.chapters.length === 1 ? '' : 's'} (${state.isRtl ? 'Persian RTL' : 'English LTR'})`, 'success');
+      } catch (err) {
+        console.error('PDF processing failed:', err);
+        setView('upload');
+        showToast(`Could not open PDF: ${err.message || 'Invalid file'}`, 'error');
+      }
+    }
+
+    // =========================================================================
+    // SYNTHETIC DEMO BOOKS (ENGLISH LTR & PERSIAN RTL)
+    // =========================================================================
+    async function buildEnglishDemoBook() {
+      const { PDFDocument, StandardFonts, rgb } = PDFLib;
+      const pdfDoc = await PDFDocument.create();
+      const fontRegular = await pdfDoc.embedFont(StandardFonts.TimesRoman);
+      const fontBold = await pdfDoc.embedFont(StandardFonts.TimesRomanBold);
+      const fontItalic = await pdfDoc.embedFont(StandardFonts.TimesRomanItalic);
+
+      const W = 520;
+      const H = 720;
+      const drawPageLines = (page, items) => {
+        for (const it of items) {
+          if (it.rule) {
+            page.drawLine({
+              start: { x: it.x0, y: H - it.yTop },
+              end: { x: it.x1, y: H - it.yTop },
+              thickness: 0.75,
+              color: rgb(0.55, 0.55, 0.55),
+            });
+          } else {
+            const f = it.bold ? fontBold : it.italic ? fontItalic : fontRegular;
+            page.drawText(it.text, {
+              x: it.x,
+              y: H - it.yTop - it.size,
+              size: it.size,
+              font: f,
+              color: it.color || rgb(0.1, 0.1, 0.1),
+            });
+          }
+        }
+      };
+
+      // Page 1: Cover
+      drawPageLines(pdfDoc.addPage([W, H]), [
+        { text: 'THE STORY OF CIVILIZATION : VOLUME II', x: 110, yTop: 180, size: 14, bold: true },
+        { text: 'THE LIFE OF GREECE', x: 145, yTop: 225, size: 22, bold: true },
+        { text: 'By Will Durant', x: 215, yTop: 280, size: 13, italic: true },
+      ]);
+
+      // Page 2: Book I Divider
+      drawPageLines(pdfDoc.addPage([W, H]), [
+        { text: 'BOOK I', x: 230, yTop: 220, size: 16, bold: true },
+        { text: 'AEGEAN PRELUDE (3500-1000 B.C.)', x: 130, yTop: 260, size: 13, bold: true },
+      ]);
+
+      // Page 3: Chapter I Start
+      drawPageLines(pdfDoc.addPage([W, H]), [
+        { text: 'CHAPTER I', x: 218, yTop: 72, size: 14, bold: true },
+        { text: 'Crete', x: 242, yTop: 98, size: 15, italic: true },
+        { text: 'As we enter the fairest of all waters, leaving behind us the Atlantic and', x: 56, yTop: 150, size: 11 },
+        { text: 'Gibraltar, we pass at once into the arena of Greek history. "Like frogs', x: 56, yTop: 167, size: 11 },
+        { text: 'around a pond," said Plato, "we have settled down upon the shores of this', x: 56, yTop: 184, size: 11 },
+        { text: 'sea." Even on these distant coasts the Greeks founded precarious colonies.', x: 56, yTop: 201, size: 11 },
+        { text: '1', x: 256, yTop: 675, size: 10 },
+      ]);
+
+      // Page 4: Chapter I Mixed End Page
+      drawPageLines(pdfDoc.addPage([W, H]), [
+        { text: 'enlightened law code of Gortyna, discovered on the walls of that Cretan', x: 56, yTop: 72, size: 11 },
+        { text: 'town in A.D. 1884, belongs apparently to the early fifth century; in an earlier', x: 56, yTop: 89, size: 11 },
+        { text: 'form it may have influenced the legislators of Greece. By a hundred channels', x: 56, yTop: 106, size: 11 },
+        { text: 'the old civilization emptied itself out into the new.', x: 56, yTop: 123, size: 11 },
+        { rule: true, x0: 56, x1: 464, yTop: 162 },
+        { text: 'I The Greeks called the Mediterranean Ho Pontos, the Passage or Road.', x: 56, yTop: 180, size: 8.5 },
+        { text: 'II All dates in this volume are B.C. unless otherwise stated or obviously A.D.', x: 56, yTop: 200, size: 8.5 },
+        { text: 'III The modern capital, now officially renamed Heracleum.', x: 56, yTop: 220, size: 8.5 },
+        { text: 'IV Evans labored brilliantly at Cnossus for many years and completed his report.', x: 56, yTop: 240, size: 8.5 },
+      ]);
+
+      // Page 5: Pure Footnote-Only Continuation Page (DROPPED)
+      drawPageLines(pdfDoc.addPage([W, H]), [
+        { text: 'V It is no longer agreed that the square depressions found in the floors were baths;', x: 56, yTop: 72, size: 8.5 },
+        { text: 'they have no outlets, and are made of gypsum, which water would gradually dissolve.', x: 56, yTop: 84, size: 8.5 },
+        { text: 'VI Mosso found similar drainage pipes in the villa at Hagia Triada after heavy rain.', x: 56, yTop: 104, size: 8.5 },
+      ]);
+
+      // Page 6: Book II Divider
+      drawPageLines(pdfDoc.addPage([W, H]), [
+        { text: 'BOOK II', x: 226, yTop: 220, size: 16, bold: true },
+        { text: 'THE RISE OF GREECE', x: 175, yTop: 260, size: 13, bold: true },
+      ]);
+
+      // Page 7: Chapter II with bottom indented Oedipus POEM containing mid-line "VII"
+      drawPageLines(pdfDoc.addPage([W, H]), [
+        { text: 'CHAPTER II', x: 215, yTop: 72, size: 14, bold: true },
+        { text: 'Sophocles and the Golden Age', x: 168, yTop: 98, size: 14, italic: true },
+        { text: 'An oracle has foretold that Oedipus will die in the precincts of the', x: 56, yTop: 140, size: 11 },
+        { text: 'Eumenides; and when he learns that he is now in their sacred grove at', x: 56, yTop: 157, size: 11 },
+        { text: 'Colonus he bids a tender farewell to Antigone and Ismene:', x: 56, yTop: 174, size: 11 },
+        { text: 'Going on', x: 142, yTop: 210, size: 9 },
+        { text: 'A little space we turned. And lo, we saw', x: 96, yTop: 223, size: 9 },
+        { text: 'The man no more; but he, the King, VII was there,', x: 96, yTop: 236, size: 9 },
+        { text: 'Holding a hand to shade his eyes, as one', x: 96, yTop: 249, size: 9 },
+        { text: 'To whom there comes a vision drear and dread', x: 96, yTop: 262, size: 9 },
+        { text: 'He may not bear to look upon.', x: 96, yTop: 275, size: 9 },
+      ]);
+
+      // Page 8: Back Matter Notes
+      drawPageLines(pdfDoc.addPage([W, H]), [
+        { text: 'NOTES', x: 235, yTop: 80, size: 14, bold: true },
+        { text: '1. Plato, Works, Jowett tr.; Phaedo, 109.', x: 56, yTop: 120, size: 8.5 },
+      ]);
+
+      return await pdfDoc.save();
+    }
+
+    async function buildPersianDemoBook() {
+      const { PDFDocument } = PDFLib;
+      const pdfDoc = await PDFDocument.create();
+      const W = 520;
+      const H = 720;
+      const SCALE = 2;
+      const syntheticPages = [];
+
+      const addPersianPage = async (pageNum, spec) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = W * SCALE;
+        canvas.height = H * SCALE;
+        const ctx = canvas.getContext('2d');
+        ctx.scale(SCALE, SCALE);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, W, H);
+        ctx.direction = 'rtl';
+        ctx.textBaseline = 'top';
+
+        const lines = [];
+        const rules = [];
+
+        for (const item of spec) {
+          if (item.rule) {
+            ctx.strokeStyle = '#999999';
+            ctx.lineWidth = 0.8;
+            ctx.beginPath();
+            ctx.moveTo(item.x0, item.yTop);
+            ctx.lineTo(item.x1, item.yTop);
+            ctx.stroke();
+            rules.push({ yTop: item.yTop, x0: item.x0, x1: item.x1, width: item.x1 - item.x0 });
+            continue;
+          }
+
+          const weight = item.bold ? '700' : '400';
+          ctx.font = `${weight} ${item.size}px Vazirmatn, Tahoma, sans-serif`;
+          ctx.fillStyle = '#1C1917';
+          const textWidth = Math.min(W - 80, ctx.measureText(item.text).width);
+
+          let xRight;
+          if (item.align === 'center') {
+            ctx.textAlign = 'center';
+            ctx.fillText(item.text, W / 2, item.yTop);
+            xRight = W / 2 + textWidth / 2;
+          } else {
+            ctx.textAlign = 'right';
+            xRight = item.xRight !== undefined ? item.xRight : (W - 56);
+            ctx.fillText(item.text, xRight, item.yTop);
+          }
+
+          const x0 = Math.max(20, xRight - textWidth);
+          const x1 = xRight;
+          lines.push({
+            text: normalizePersianText(item.text),
+            spans: [{ text: normalizePersianText(item.text), size: item.size, x0, x1, yTop: item.yTop, yBottom: item.yTop + item.size * 1.25 }],
+            avgSize: item.size,
+            maxSize: item.size,
+            yTop: item.yTop,
+            yBottom: item.yTop + item.size * 1.25,
+            x0,
+            x1,
+            width: x1 - x0,
+            isRtl: true,
+          });
+        }
+
+        const pngDataUrl = canvas.toDataURL('image/png');
+        const pngBytes = Uint8Array.from(atob(pngDataUrl.split(',')[1]), c => c.charCodeAt(0));
+        const pngImg = await pdfDoc.embedPng(pngBytes);
+        const page = pdfDoc.addPage([W, H]);
+        page.drawImage(pngImg, { x: 0, y: 0, width: W, height: H });
+        syntheticPages.push({ pageNum, width: W, height: H, rules, lines });
+      };
+
+      // Page 1: Cover
+      await addPersianPage(1, [
+        { text: 'تاریخ تمدن — جلد دوم', size: 15, yTop: 190, align: 'center', bold: true },
+        { text: 'یونان باستان', size: 22, yTop: 235, align: 'center', bold: true },
+        { text: 'تألیف ویل دورانت', size: 13, yTop: 295, align: 'center' },
+      ]);
+
+      // Page 2: Persian TOC with underscore leaders (STRIPPED)
+      await addPersianPage(2, [
+        { text: 'کتاب اول', size: 13, yTop: 55, align: 'center', bold: true },
+        { text: 'فصل اول : کرت _________________________ ۶۷۹', size: 11, yTop: 95, bold: true },
+        { text: 'I- مدیترانه‌ای', size: 10, yTop: 118, xRight: 440 },
+        { text: 'II- بازیافتن کرت', size: 10, yTop: 138, xRight: 440 },
+        { text: 'فصل دوم : پیش از آگاممنون ___________________ ۶۹۶', size: 11, yTop: 170, bold: true },
+        { text: 'I- شلیمان', size: 10, yTop: 194, xRight: 440 },
+        { text: '۶۷۰', size: 9.5, yTop: 672, align: 'center' },
+      ]);
+
+      // Page 3: Chapter 1 with mixed footnotes
+      await addPersianPage(3, [
+        { text: 'فصل اول', size: 14, yTop: 62, align: 'center', bold: true },
+        { text: 'کرت', size: 15, yTop: 92, align: 'center', bold: true },
+        { text: 'چون اقیانوس اطلس و جبل‌طارق را پشت سر گذاریم و به آرام‌ترین دریاها یعنی', size: 11, yTop: 138 },
+        { text: 'مدیترانه پا نهیم، بی‌درنگ به صحنهٔ تاریخ یونان می‌رسیم (city / civitas).', size: 11, yTop: 162 },
+        { text: 'افلاطون گفته است: ما به سان غوکان گرد برکه در کناره‌های این دریا ساکن شده‌ایم.', size: 11, yTop: 186 },
+        { rule: true, x0: 260, x1: 464, yTop: 235 },
+        { text: '۱- یونانیان مدیترانه را گذرگاه یا راه می‌نامیدند.', size: 8.5, yTop: 252 },
+        { text: '۲- تمام تاریخ‌های این جلد پیش از میلاد است مگر خلاف آن ذکر شود.', size: 8.5, yTop: 272 },
+        { text: '۶۷۹', size: 9.5, yTop: 672, align: 'center' },
+      ]);
+
+      // Page 4: Shared Mid-Page Chapter 2 Start (End of Ch. 1 at top, Ch. 2 starts mid-page!)
+      await addPersianPage(4, [
+        { text: 'آری، این تمدن فرتوت از صدها معبر فرهنگ‌مایه‌های خود را در تمدن نوین خالی کرد', size: 11, yTop: 72 },
+        { text: 'و میراث گرانبهایی برای نسل‌های آینده در جزایر دریای اژه بر جای گذاشت.', size: 11, yTop: 96 },
+        { text: 'فصل دوم', size: 14, yTop: 165, align: 'center', bold: true },
+        { text: 'پیش از آگاممنون', size: 14, yTop: 195, align: 'center', bold: true },
+        { text: 'در سال ۱۸۲۲ پسری در آلمان زاده شد که مقدر بود کاوشکاری باستان‌شناسان را', size: 11, yTop: 240 },
+        { text: 'به صورت یکی از حوادث پرشور قرن خود درآورد و شهر گمشدهٔ تروا را بیابد.', size: 11, yTop: 264 },
+        { text: '۶۹۶', size: 9.5, yTop: 672, align: 'center' },
+      ]);
+
+      // Page 5: Back Matter (کتاب نامۀ متن انگلیسی — STOPPED)
+      await addPersianPage(5, [
+        { text: 'کتاب نامۀ متن انگلیسی', size: 15, yTop: 72, align: 'center', bold: true },
+        { text: 'ADAMS, B.: The New Empire, N. Y., 1903.', size: 8.5, yTop: 118 },
+      ]);
+
+      const pdfBytes = await pdfDoc.save();
+      return { pdfBytes, syntheticPages };
+    }
+
+    // =========================================================================
+    // EXPORT ENGINE (MASKED PDF, REFLOWED PDF, PLAIN TEXT, ZIP)
+    // =========================================================================
+    function downloadBlob(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        a.remove();
+        URL.revokeObjectURL(url);
+      }, 1000);
+    }
+
+    async function buildMaskedChapterPdf(srcPdfDoc, chap) {
+      const { PDFDocument, rgb } = PDFLib;
+      const outDoc = await PDFDocument.create();
+      const keptPages = [];
+
+      for (let p = chap.startPage; p <= chap.endPage; p++) {
+        const meta = getEffectivePageMeta(chap, p);
+        if (meta.status === 'dropped') continue;
+        keptPages.push({ pageNum: p, meta });
+      }
+
+      if (!keptPages.length) return null;
+
+      const indices = keptPages.map(k => k.pageNum - 1);
+      const copied = await outDoc.copyPages(srcPdfDoc, indices);
+
+      for (let i = 0; i < copied.length; i++) {
+        const page = copied[i];
+        const { meta } = keptPages[i];
+        outDoc.addPage(page);
+
+        const { width, height } = page.getSize();
+
+        // Top mask on shared chapter start page
+        if (meta.startClipY !== null && meta.startClipY > 4) {
+          const topH = Math.max(0, Math.min(height, meta.startClipY));
+          if (topH > 0) {
+            page.drawRectangle({ x: 0, y: height - topH, width, height: topH, color: rgb(1, 1, 1) });
+          }
+        }
+
+        // Bottom mask (footnotes and/or shared chapter end page)
+        let bottomCutY = null;
+        if (meta.endClipY !== null) bottomCutY = meta.endClipY;
+        if (meta.status === 'partial' && meta.cutY !== null) {
+          bottomCutY = bottomCutY !== null ? Math.min(bottomCutY, meta.cutY) : meta.cutY;
+        }
+        if (bottomCutY !== null) {
+          const maskHeight = Math.max(0, Math.min(height, height - bottomCutY));
+          if (maskHeight > 0) {
+            page.drawRectangle({ x: 0, y: 0, width, height: maskHeight, color: rgb(1, 1, 1) });
+          }
+        }
+      }
+
+      return await outDoc.save();
+    }
+
+    async function buildReflowedChapterPdf(chap) {
+      const { PDFDocument, StandardFonts, rgb } = PDFLib;
+      const cleanText = extractCleanChapterText(chap);
+      if (!cleanText.trim()) return null;
+
+      const outDoc = await PDFDocument.create();
+      const W = 595;
+      const H = 842;
+      const margin = 56;
+      const maxW = W - margin * 2;
+
+      const needsCanvasShaping = state.isRtl || /[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/.test(cleanText);
+
+      if (needsCanvasShaping) {
+        const SCALE = 2;
+        const fontSize = state.isRtl ? 12 : 11.5;
+        const lineHeight = state.isRtl ? 22 : 17.5;
+        const fontFamily = state.isRtl ? 'Vazirmatn, Tahoma, sans-serif' : 'Newsreader, Georgia, serif';
+
+        const measureCanvas = document.createElement('canvas');
+        const mCtx = measureCanvas.getContext('2d');
+        mCtx.font = `400 ${fontSize}px ${fontFamily}`;
+
+        const wrappedLines = [];
+        const paragraphs = cleanText.split(/\n{2,}/);
+        for (const para of paragraphs) {
+          const words = para.replace(/\n/g, ' ').split(/\s+/).filter(Boolean);
+          let cur = '';
+          for (const w of words) {
+            const candidate = cur ? `${cur} ${w}` : w;
+            if (mCtx.measureText(candidate).width > maxW && cur) {
+              wrappedLines.push(cur);
+              cur = w;
+            } else {
+              cur = candidate;
+            }
+          }
+          if (cur) wrappedLines.push(cur);
+          wrappedLines.push('');
+        }
+
+        const linesPerPage = Math.max(10, Math.floor((H - margin * 2) / lineHeight));
+        for (let start = 0; start < wrappedLines.length; start += linesPerPage) {
+          const slice = wrappedLines.slice(start, start + linesPerPage);
+          const canvas = document.createElement('canvas');
+          canvas.width = W * SCALE;
+          canvas.height = H * SCALE;
+          const ctx = canvas.getContext('2d');
+          ctx.scale(SCALE, SCALE);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = '#1C1917';
+          ctx.font = `400 ${fontSize}px ${fontFamily}`;
+          ctx.direction = state.isRtl ? 'rtl' : 'ltr';
+          ctx.textAlign = state.isRtl ? 'right' : 'left';
+          ctx.textBaseline = 'top';
+
+          let y = margin;
+          for (const ln of slice) {
+            if (ln) ctx.fillText(ln, state.isRtl ? (W - margin) : margin, y);
+            y += lineHeight;
+          }
+
+          const dataUrl = canvas.toDataURL('image/png');
+          const pngBytes = Uint8Array.from(atob(dataUrl.split(',')[1]), c => c.charCodeAt(0));
+          const img = await outDoc.embedPng(pngBytes);
+          const page = outDoc.addPage([W, H]);
+          page.drawImage(img, { x: 0, y: 0, width: W, height: H });
+        }
+
+        return await outDoc.save();
+      }
+
+      const font = await outDoc.embedFont(StandardFonts.TimesRoman);
+      const fontBold = await outDoc.embedFont(StandardFonts.TimesRomanBold);
+      const fontSize = 11;
+      const lineHeight = 16;
+      const safeText = sanitizeForWinAnsi(cleanText);
+
+      const paragraphs = safeText.split(/\n{2,}/);
+      let page = outDoc.addPage([W, H]);
+      let y = H - margin;
+
+      const headerTxt = sanitizeForWinAnsi(`CHAPTER ${chap.roman || chap.number} - ${chap.title}`);
+      page.drawText(headerTxt, { x: margin, y, size: 13, font: fontBold, color: rgb(0.1, 0.1, 0.1) });
+      y -= 28;
+
+      for (const para of paragraphs) {
+        const words = para.replace(/\n/g, ' ').split(/\s+/).filter(Boolean);
+        let cur = '';
+        for (const w of words) {
+          const candidate = cur ? `${cur} ${w}` : w;
+          if (font.widthOfTextAtSize(candidate, fontSize) > maxW && cur) {
+            if (y < margin + lineHeight) {
+              page = outDoc.addPage([W, H]);
+              y = H - margin;
+            }
+            page.drawText(cur, { x: margin, y, size: fontSize, font, color: rgb(0.1, 0.1, 0.1) });
+            y -= lineHeight;
+            cur = w;
+          } else {
+            cur = candidate;
+          }
+        }
+        if (cur) {
+          if (y < margin + lineHeight) {
+            page = outDoc.addPage([W, H]);
+            y = H - margin;
+          }
+          page.drawText(cur, { x: margin, y, size: fontSize, font, color: rgb(0.1, 0.1, 0.1) });
+          y -= lineHeight;
+        }
+        y -= 8;
+      }
+
+      return await outDoc.save();
+    }
+
+    async function generateChapterOutput(chap, format, cachedSrcPdfDoc = null) {
+      if (format === 'txt') {
+        const txt = extractCleanChapterText(chap);
+        return {
+          blob: new Blob(['\uFEFF' + txt], { type: 'text/plain;charset=utf-8' }),
+          bytes: new TextEncoder().encode('\uFEFF' + txt),
+        };
+      }
+      if (format === 'clean_pdf') {
+        const bytes = await buildReflowedChapterPdf(chap);
+        if (!bytes) return null;
+        return { blob: new Blob([bytes], { type: 'application/pdf' }), bytes };
+      }
+      const srcDoc = cachedSrcPdfDoc || await PDFLib.PDFDocument.load(state.pdfBytes);
+      const bytes = await buildMaskedChapterPdf(srcDoc, chap);
+      if (!bytes) return null;
+      return { blob: new Blob([bytes], { type: 'application/pdf' }), bytes };
+    }
+
+    async function exportSingleChapter(chap) {
+      if (!chap) {
+        showToast('Please select a chapter first', 'warn');
+        return;
+      }
+      const format = els.selectExportFormat.value;
+      const fname = formatChapterFilename(chap);
+      try {
+        els.exportProgressWrap.classList.remove('hidden');
+        els.exportProgressBar.style.width = '40%';
+        els.exportProgressText.textContent = '40%';
+
+        const res = await generateChapterOutput(chap, format);
+        if (!res) {
+          showToast('Chapter has no kept pages to export', 'warn');
+          return;
+        }
+        els.exportProgressBar.style.width = '100%';
+        els.exportProgressText.textContent = '100%';
+        downloadBlob(res.blob, fname);
+        showToast(`Downloaded ${fname}`, 'success');
+      } catch (err) {
+        console.error('Export failed:', err);
+        showToast(`Export error: ${err.message}`, 'error');
+      } finally {
+        setTimeout(() => els.exportProgressWrap.classList.add('hidden'), 600);
+      }
+    }
+
+    async function exportSelectedChaptersZip() {
+      const selected = state.chapters.filter(c => c.selected);
+      if (!selected.length) {
+        showToast('No chapters selected for export', 'warn');
+        return;
+      }
+
+      const format = els.selectExportFormat.value;
+      const zip = new JSZip();
+      els.exportProgressWrap.classList.remove('hidden');
+      els.btnExportZip.disabled = true;
+
+      try {
+        const srcDoc = format === 'masked_pdf' ? await PDFLib.PDFDocument.load(state.pdfBytes) : null;
+        const usedNames = new Set();
+
+        for (let i = 0; i < selected.length; i++) {
+          const chap = selected[i];
+          const pct = Math.round(((i + 0.5) / selected.length) * 90);
+          els.exportProgressBar.style.width = `${pct}%`;
+          els.exportProgressText.textContent = `${pct}%`;
+
+          const res = await generateChapterOutput(chap, format, srcDoc);
+          if (res) {
+            let fname = formatChapterFilename(chap);
+            if (usedNames.has(fname)) {
+              fname = fname.replace(/(\.[^.]+)$/, `_${i + 1}$1`);
+            }
+            usedNames.add(fname);
+            zip.file(fname, res.bytes);
+          }
+          await new Promise(r => setTimeout(r, 0));
+        }
+
+        els.exportProgressBar.style.width = '95%';
+        els.exportProgressText.textContent = '95%';
+        const zipBlob = await zip.generateAsync({ type: 'blob' });
+        const baseName = sanitizeFilename(state.filename.replace(/\.pdf$/i, '') || 'Book');
+        downloadBlob(zipBlob, `${baseName}_Chapters.zip`);
+
+        els.exportProgressBar.style.width = '100%';
+        els.exportProgressText.textContent = '100%';
+        showToast(`Exported ${usedNames.size} chapters to ZIP`, 'success');
+      } catch (err) {
+        console.error('ZIP export failed:', err);
+        showToast(`ZIP export error: ${err.message}`, 'error');
+      } finally {
+        els.btnExportZip.disabled = false;
+        setTimeout(() => els.exportProgressWrap.classList.add('hidden'), 800);
+      }
+    }
+
+    // =========================================================================
+    // EVENT LISTENERS
+    // =========================================================================
+    const handleFileUpload = async (file) => {
+      if (!file) return;
+      if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
+        showToast('Please upload a valid PDF file', 'error');
+        return;
+      }
+      const buf = await file.arrayBuffer();
+      await processPdfBytes(new Uint8Array(buf), file.name);
+    };
+
+    els.btnBrowse.addEventListener('click', (e) => { e.stopPropagation(); els.fileInput.click(); });
+    els.dropZone.addEventListener('click', (e) => { if (!e.target.closest('button')) els.fileInput.click(); });
+    els.fileInput.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (file) handleFileUpload(file);
+      els.fileInput.value = '';
+    });
+    els.dropZone.addEventListener('dragover', (e) => { e.preventDefault(); els.dropZone.classList.add('border-indigo-500', 'bg-indigo-50/40'); });
+    els.dropZone.addEventListener('dragleave', () => els.dropZone.classList.remove('border-indigo-500', 'bg-indigo-50/40'));
+    els.dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      els.dropZone.classList.remove('border-indigo-500', 'bg-indigo-50/40');
+      const file = e.dataTransfer?.files?.[0];
+      if (file) handleFileUpload(file);
+    });
+
+    els.btnDemoBook.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      els.selectBookLang.value = 'auto';
+      const pdfBytes = await buildEnglishDemoBook();
+      await processPdfBytes(pdfBytes, 'The_Life_of_Greece_Demo.pdf');
+      if (state.chapters[0] && state.chapters[0].endPage >= state.chapters[0].startPage + 1) {
+        state.inspectorPageNum = state.chapters[0].startPage + 1;
+        renderInspector();
+      }
+    });
+
+    els.btnDemoBookFa.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      els.selectBookLang.value = 'auto';
+      const { pdfBytes, syntheticPages } = await buildPersianDemoBook();
+      await processPdfBytes(pdfBytes, 'Tarikh_Tamaddon_Demo_FA.pdf', syntheticPages);
+    });
+
+    els.btnResetBook.addEventListener('click', () => {
+      state.pdfBytes = null;
+      state.pdfJsDoc = null;
+      state.pagesData = [];
+      state.chapters = [];
+      state.selectedChapterId = null;
+      setView('upload');
+    });
+
+    els.btnCancelScan.addEventListener('click', () => { state.scanCancelled = true; });
+
+    // Sidebar actions
+    els.btnSelectAll.addEventListener('click', () => { for (const c of state.chapters) c.selected = true; renderWorkspace(); });
+    els.btnSelectNone.addEventListener('click', () => { for (const c of state.chapters) c.selected = false; renderWorkspace(); });
+    els.btnRenumber.addEventListener('click', () => {
+      sortChaptersChronologically();
+      state.chapters.forEach((c, i) => {
+        c.number = i + 1;
+        c.roman = intToRoman(i + 1);
+      });
+      renderWorkspace();
+      showToast(`Renumbered ${state.chapters.length} chapters sequentially (1..${state.chapters.length})`, 'info');
+    });
+    els.btnInsertChapter.addEventListener('click', () => openInsertModal());
+
+    // Inspector navigation & Split Here
+    els.tabVisual.addEventListener('click', () => { state.inspectorTab = 'visual'; renderInspector(); });
+    els.tabText.addEventListener('click', () => { state.inspectorTab = 'text'; renderInspector(); });
+    els.btnTextScopePage.addEventListener('click', () => {
+      state.textScope = 'page';
+      els.btnTextScopePage.className = 'px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-medium';
+      els.btnTextScopeChap.className = 'px-2 py-0.5 rounded text-stone-600 hover:bg-stone-100 font-medium';
+      renderInspector();
+    });
+    els.btnTextScopeChap.addEventListener('click', () => {
+      state.textScope = 'chapter';
+      els.btnTextScopeChap.className = 'px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-medium';
+      els.btnTextScopePage.className = 'px-2 py-0.5 rounded text-stone-600 hover:bg-stone-100 font-medium';
+      renderInspector();
+    });
+
+    els.btnZoomIn.addEventListener('click', () => {
+      state.zoom = Math.min(2.0, Number((state.zoom + 0.15).toFixed(2)));
+      els.lblZoom.textContent = `${Math.round(state.zoom * 100)}%`;
+      renderInspector();
+    });
+    els.btnZoomOut.addEventListener('click', () => {
+      state.zoom = Math.max(0.55, Number((state.zoom - 0.15).toFixed(2)));
+      els.lblZoom.textContent = `${Math.round(state.zoom * 100)}%`;
+      renderInspector();
+    });
+
+    els.btnPageFirst.addEventListener('click', () => {
+      const chap = getSelectedChapter();
+      state.inspectorPageNum = chap ? chap.startPage : 1;
+      renderInspector();
+    });
+    els.btnPagePrev.addEventListener('click', () => {
+      const chap = getSelectedChapter();
+      state.inspectorPageNum = Math.max(chap ? chap.startPage : 1, state.inspectorPageNum - 1);
+      renderInspector();
+    });
+    els.btnPageNext.addEventListener('click', () => {
+      const chap = getSelectedChapter();
+      state.inspectorPageNum = Math.min(chap ? chap.endPage : state.numPages, state.inspectorPageNum + 1);
+      renderInspector();
+    });
+    els.btnPageLast.addEventListener('click', () => {
+      const chap = getSelectedChapter();
+      state.inspectorPageNum = chap ? chap.endPage : state.numPages;
+      renderInspector();
+    });
+    els.selectInspectorPage.addEventListener('change', (e) => {
+      const p = parseInt(e.target.value, 10);
+      if (Number.isFinite(p)) { state.inspectorPageNum = p; renderInspector(); }
+    });
+
+    els.btnJumpPageGo.addEventListener('click', () => jumpToAnyPdfPage(els.inputJumpPage.value));
+    els.inputJumpPage.addEventListener('keydown', (e) => { if (e.key === 'Enter') jumpToAnyPdfPage(els.inputJumpPage.value); });
+    els.btnSplitHere.addEventListener('click', openSplitModal);
+
+    els.btnJumpNextFlagged.addEventListener('click', () => {
+      const chap = getSelectedChapter();
+      if (!chap) return;
+      const span = chap.endPage - chap.startPage + 1;
+      for (let offset = 1; offset <= span; offset++) {
+        const candidate = chap.startPage + ((state.inspectorPageNum - chap.startPage + offset) % span);
+        const m = getEffectivePageMeta(chap, candidate);
+        if (m.status === 'partial' || m.status === 'dropped' || m.poemPreserved) {
+          state.inspectorPageNum = candidate;
+          renderInspector();
+          return;
+        }
+      }
+      showToast('No masked, dropped, or poem-protected pages in this chapter', 'info');
+    });
+
+    // Modals
+    els.btnCloseSplitModal.addEventListener('click', () => els.splitModal.classList.add('hidden'));
+    els.btnCancelSplit.addEventListener('click', () => els.splitModal.classList.add('hidden'));
+    els.btnConfirmSplit.addEventListener('click', confirmSplitChapter);
+
+    els.btnCloseInsertModal.addEventListener('click', () => els.insertModal.classList.add('hidden'));
+    els.btnCancelInsert.addEventListener('click', () => els.insertModal.classList.add('hidden'));
+    els.btnConfirmInsert.addEventListener('click', confirmInsertChapter);
+
+    // Per-page overrides
+    els.btnModeAuto.addEventListener('click', () => {
+      const chap = getSelectedChapter();
+      if (!chap) return;
+      chap.overrides.delete(state.inspectorPageNum);
+      renderWorkspace();
+    });
+    els.btnResetOverride.addEventListener('click', () => {
+      const chap = getSelectedChapter();
+      if (!chap) return;
+      chap.overrides.delete(state.inspectorPageNum);
+      renderWorkspace();
+    });
+    els.btnModeKeep.addEventListener('click', () => {
+      const chap = getSelectedChapter();
+      if (!chap) return;
+      chap.overrides.set(state.inspectorPageNum, { status: 'clean', cutY: null, poemPreserved: false, reason: 'Manual keep all' });
+      renderWorkspace();
+    });
+    els.btnModePartial.addEventListener('click', () => {
+      const chap = getSelectedChapter();
+      if (!chap) return;
+      const pData = state.pagesData[state.inspectorPageNum - 1];
+      const existing = getEffectivePageMeta(chap, state.inspectorPageNum);
+      const defaultCut = (existing.cutY && existing.cutY > 10) ? existing.cutY : (pData ? pData.height * 0.72 : 520);
+      chap.overrides.set(state.inspectorPageNum, { status: 'partial', cutY: defaultCut, poemPreserved: false, reason: 'Manual partial mask' });
+      renderWorkspace();
+    });
+    els.btnModeDrop.addEventListener('click', () => {
+      const chap = getSelectedChapter();
+      if (!chap) return;
+      chap.overrides.set(state.inspectorPageNum, { status: 'dropped', cutY: 0, poemPreserved: false, reason: 'Manual drop page' });
+      renderWorkspace();
+    });
+
+    // Settings controls
+    els.inputFilenameTpl.addEventListener('input', () => {
+      state.userEditedTemplate = true;
+      updateTemplatePreview();
+      if (getSelectedChapter()) renderInspector();
+    });
+    els.selectExportFormat.addEventListener('change', () => {
+      updateTemplatePreview();
+      if (getSelectedChapter()) renderInspector();
+    });
+    els.selectBookLang.addEventListener('change', () => {
+      state.userEditedTemplate = false;
+      if (state.pagesData.length > 0) {
+        runAnalysisRules();
+        showToast(`Language mode set to ${state.isRtl ? 'Persian (RTL)' : 'English (LTR)'}`, 'info');
+      }
+    });
+    els.selectPattern.addEventListener('change', () => {
+      els.customRegexWrap.classList.toggle('hidden', els.selectPattern.value !== 'custom');
+    });
+    els.sliderDelta.addEventListener('input', updateDeltaLabel);
+    els.chkProtectPoems.addEventListener('change', () => {
+      for (const chap of state.chapters) analyzeChapterPages(chap);
+      renderWorkspace();
+    });
+    els.chkInlineSuper.addEventListener('change', () => {
+      if (state.inspectorTab === 'text') renderInspector();
+    });
+    els.btnReanalyze.addEventListener('click', () => {
+      runAnalysisRules();
+      showToast('Re-analyzed book with updated rules', 'success');
+    });
+
+    // Export buttons
+    els.btnExportCurrent.addEventListener('click', () => exportSingleChapter(getSelectedChapter()));
+    els.btnExportZip.addEventListener('click', exportSelectedChaptersZip);
+
+    window.addEventListener('DOMContentLoaded', () => {
+      updateDeltaLabel();
+      updateTemplatePreview();
+      if (window.lucide) lucide.createIcons();
+    });
+  </script>
+</body>
+</html>
