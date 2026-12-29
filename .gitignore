@@ -1,4 +1,7 @@
 /data
 /data/uploads
-/data/uploads
-/data/uploads
+/build
+/dist
+/installer_out
+*.pyc
+__pycache__/

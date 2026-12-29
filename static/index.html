@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CorpusBuilder — Local Parallel Corpus Aligner &amp; PDF Splitter</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="/static/app.js?v=5"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
+  <script src="/static/vendor/tailwindcss.js"></script>
+  <script src="/static/app.js?v=6"></script>
+  <script defer src="/static/vendor/alpine.min.js"></script>
   <style>
     [x-cloak] { display: none !important; }
     .bidi-text {
@@ -54,13 +54,69 @@
             + New Job
           </button>
         </template>
-        <span class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-          Local &amp; Deterministic
+        <span class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border"
+              :class="modelStatus.state === 'downloading' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : (modelStatus.state === 'error' ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200')">
+          <span class="w-1.5 h-1.5 rounded-full"
+                :class="modelStatus.state === 'downloading' ? 'bg-indigo-500 animate-pulse' : (modelStatus.state === 'error' ? 'bg-rose-500' : 'bg-emerald-500')"></span>
+          <span x-text="modelStatus.state === 'downloading' ? ('Downloading LaBSE ' + (modelStatus.percent || 0).toFixed(0) + '%') : (modelStatus.device_label ? (modelStatus.device_label + ' · Local') : 'Local & Deterministic')"></span>
         </span>
       </div>
     </div>
   </header>
+
+  <!-- First-Run LaBSE Model Download Progress Banner -->
+  <div x-show="modelStatus.state === 'downloading' || modelStatus.state === 'not_downloaded' || modelStatus.state === 'error'"
+       x-cloak
+       class="border-b"
+       :class="modelStatus.state === 'error' ? 'bg-rose-50 border-rose-200' : 'bg-indigo-50/90 border-indigo-200'">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3.5 space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <template x-if="modelStatus.state === 'downloading' || modelStatus.state === 'not_downloaded'">
+            <svg class="w-4 h-4 text-indigo-600 animate-spin shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+            </svg>
+          </template>
+          <span class="text-sm font-semibold"
+                :class="modelStatus.state === 'error' ? 'text-rose-900' : 'text-indigo-950'"
+                x-text="modelStatus.state === 'error' ? 'LaBSE Model Download Failed' : 'Downloading LaBSE Alignment Model (First-Time Setup)'"></span>
+          <span x-show="modelStatus.current_file"
+                class="text-xs font-mono px-2 py-0.5 rounded bg-white/80 border border-indigo-200 text-indigo-700"
+                x-text="modelStatus.current_file"></span>
+        </div>
+
+        <div class="flex items-center gap-3 text-xs font-medium">
+          <template x-if="modelStatus.state === 'downloading'">
+            <span class="text-indigo-900 tabular-nums"
+                  x-text="(modelStatus.total_bytes > 0 ? (formatBytes(modelStatus.downloaded_bytes) + ' / ' + formatBytes(modelStatus.total_bytes) + ' · ') : '') + (modelStatus.percent || 0).toFixed(1) + '%'"></span>
+          </template>
+          <template x-if="modelStatus.state === 'error'">
+            <button type="button"
+                    @click="startModelDownload()"
+                    class="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold transition shadow-sm">
+              Retry Download
+            </button>
+          </template>
+        </div>
+      </div>
+
+      <template x-if="modelStatus.state !== 'error'">
+        <div class="w-full h-2.5 bg-white/90 rounded-full overflow-hidden border border-indigo-200/80">
+          <div class="h-full bg-indigo-600 rounded-full transition-all duration-300 ease-out"
+               :style="'width: ' + Math.max(2, Math.min(100, modelStatus.percent || 0)) + '%'"></div>
+        </div>
+      </template>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs"
+           :class="modelStatus.state === 'error' ? 'text-rose-800' : 'text-indigo-800'">
+        <span x-text="modelStatus.error || modelStatus.message"></span>
+        <span x-show="modelStatus.state !== 'error'" class="text-indigo-700/90">
+          Downloaded once (~1.8 GB) and cached locally — future launches start instantly.
+        </span>
+      </div>
+    </div>
+  </div>
 
   <!-- Toast Notification -->
   <div x-show="toast.show" x-cloak x-transition

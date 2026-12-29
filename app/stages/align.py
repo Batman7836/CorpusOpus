@@ -91,6 +91,11 @@ def get_embedder(model_name: str = settings.embedding_model) -> EmbedderProtocol
     """Load and cache the SentenceTransformer singleton (FP16 on CUDA, FP32 on CPU)."""
     from sentence_transformers import SentenceTransformer
 
+    if model_name == settings.embedding_model:
+        from app.model_manager import model_manager
+
+        model_manager.ensure_ready()
+
     device = _detect_torch_device()
     model = SentenceTransformer(model_name, device=device)
     if device == "cuda":

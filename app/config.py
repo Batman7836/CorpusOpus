@@ -1,5 +1,21 @@
+import os
+import sys
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _default_base_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+    return Path(__file__).resolve().parent.parent
+
+
+def _default_data_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        root = Path(local_app_data) if local_app_data else Path.home()
+        return root / "CorpusBuilder" / "data"
+    return Path(__file__).resolve().parent.parent / "data"
 
 
 class Settings(BaseSettings):
@@ -10,8 +26,8 @@ class Settings(BaseSettings):
     )
 
     # Paths
-    base_dir: Path = Path(__file__).resolve().parent.parent
-    data_dir: Path = Path(__file__).resolve().parent.parent / "data"
+    base_dir: Path = _default_base_dir()
+    data_dir: Path = _default_data_dir()
 
     # Models ("rules" is deterministic and most accurate for punctuated EN/FA books)
     default_sat_model: str = "rules"

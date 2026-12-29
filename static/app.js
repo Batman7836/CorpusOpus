@@ -148,8 +148,82 @@ window.corpusApp = function corpusApp() {
 
     toast: { show: false, message: "", type: "info", timer: null },
 
+    // First-run LaBSE model download state
+    modelStatus: {
+      state: "ready", // "ready" | "not_downloaded" | "downloading" | "error"
+      percent: 100,
+      downloaded_bytes: 0,
+      total_bytes: 0,
+      current_file: "",
+      message: "",
+      error: null,
+      device: "",
+      device_label: "",
+    },
+    modelPollTimer: null,
+
     async init() {
-      await this.fetchRecentJobs();
+      await Promise.all([this.fetchRecentJobs(), this.checkModelStatus()]);
+    },
+
+    formatBytes(bytes) {
+      const n = Number(bytes) || 0;
+      if (n >= 1024 ** 3) return (n / 1024 ** 3).toFixed(2) + " GB";
+      if (n >= 1024 ** 2) return (n / 1024 ** 2).toFixed(1) + " MB";
+      if (n >= 1024) return (n / 1024).toFixed(0) + " KB";
+      return n + " B";
+    },
+
+    async checkModelStatus() {
+      try {
+        const res = await fetch("/api/model/status");
+        if (!res.ok) return;
+        const data = await res.json();
+        const prevState = this.modelStatus.state;
+        this.modelStatus = { ...this.modelStatus, ...data };
+
+        if (data.state === "not_downloaded") {
+          await this.startModelDownload();
+        } else if (data.state === "downloading") {
+          this.scheduleModelPoll();
+        } else {
+          this.stopModelPoll();
+          if (prevState === "downloading" && data.state === "ready") {
+            this.showToast("LaBSE alignment model downloaded and ready!");
+          }
+        }
+      } catch (_) {
+        // Non-fatal if backend is restarting
+      }
+    },
+
+    async startModelDownload() {
+      try {
+        const res = await fetch("/api/model/download", { method: "POST" });
+        if (!res.ok) return;
+        const data = await res.json();
+        this.modelStatus = { ...this.modelStatus, ...data };
+        if (data.state === "downloading") {
+          this.scheduleModelPoll();
+        }
+      } catch (err) {
+        this.modelStatus.state = "error";
+        this.modelStatus.error = err?.message || "Failed to start model download.";
+      }
+    },
+
+    scheduleModelPoll() {
+      if (this.modelPollTimer) return;
+      this.modelPollTimer = setInterval(() => {
+        this.checkModelStatus();
+      }, 500);
+    },
+
+    stopModelPoll() {
+      if (this.modelPollTimer) {
+        clearInterval(this.modelPollTimer);
+        this.modelPollTimer = null;
+      }
     },
 
     showToast(message, type = "info") {

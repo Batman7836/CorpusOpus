@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from app.config import settings
 from app.corpus_export import router as corpus_export_router
+from app.model_manager import model_manager
 from app.models import (
     ExportFormat,
     JobConfig,
@@ -141,6 +142,14 @@ def create_app(manager: JobManager | None = None) -> FastAPI:
     @app.get("/api/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/api/model/status")
+    def model_status() -> dict[str, Any]:
+        return model_manager.get_status()
+
+    @app.post("/api/model/download")
+    def model_download() -> dict[str, Any]:
+        return model_manager.start_download()
 
     @app.post("/api/preview-pairing")
     def preview_pairing(req: PreviewPairingRequest) -> dict[str, Any]:
